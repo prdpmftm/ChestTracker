@@ -2,7 +2,12 @@ package red.jackf.chesttracker.impl.compat.mods;
 
 import net.fabricmc.api.EnvType;
 import net.fabricmc.api.Environment;
+import net.minecraft.client.Minecraft;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.entity.vehicle.minecart.AbstractMinecartContainer;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.AABB;
 import red.jackf.chesttracker.api.providers.ProviderUtils;
 import red.jackf.chesttracker.impl.memory.MemoryBankAccessImpl;
 import red.jackf.chesttracker.impl.server.NearbyContainers;
@@ -36,9 +41,20 @@ public class ChestTrackerWhereIsItPlugin implements WhereIsItClientPlugin {
                 }
             }
 
-            if (results.isEmpty()) return false; // fall back to WhereIsIt's own server search
+            // never expose hoppers or chest minecarts through search either
+            results.removeIf(result -> isHidden(result.pos()));
+
+            // always handle it locally: WhereIsIt's fallback is a server side brute force scan
+            // that would reveal hoppers / minecarts again, and is expensive
             resultConsumer.accept(results);
             return true;
         });
+    }
+
+    /** Chest minecarts and hopper minecarts are never exposed by search. */
+    private static boolean isHidden(BlockPos pos) {
+        Level level = Minecraft.getInstance().level;
+        if (level == null) return false;
+        return !level.getEntitiesOfClass(AbstractMinecartContainer.class, new AABB(pos).inflate(0.5)).isEmpty();
     }
 }
