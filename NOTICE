@@ -1,0 +1,28 @@
+Chest Tracker (1.21.11, server sync fork)
+=========================================
+
+This is a modified version of Chest Tracker.
+
+Upstream project
+----------------
+Chest Tracker by JackFred <https://github.com/JackFred2/ChestTracker>
+License: LGPL-3.0-only (see LICENSE)
+
+1.21.11 port
+------------
+Based on the 1.21.11 port by ponuing <https://github.com/ponuing/ChestTracker>
+
+Modifications
+-------------
+Modified by Mgmt_Dept, 2026-11.
+
+- Added a server side search radius limit, derived from the server view-distance
+  and synced to clients.
+- Added on-demand syncing of nearby container contents from the server
+  (triggered when opening the Chest Tracker screen / Jade tooltip / material list).
+- WhereIsIt highlighting now prefers locally synced container data instead of
+  triggering the server's brute force block scan.
+- Added Litematica 0.26 compatibility (reflective export-type access, lenient injections).
+
+The modified source code is available in this repository, as required by the
+LGPL-3.0. The original copyright notices and license text are kept intact.
