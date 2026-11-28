@@ -28,13 +28,9 @@ group = properties["maven_group"]!!
 if (System.getenv().containsKey("NEW_TAG")) {
     version = System.getenv("NEW_TAG").substring(1)
 } else {
-    val versionStr = "${properties["mod_version"]}+${properties["minecraft_version"]!!}"
     canPublish = false
-    version = if (grgit != null) {
-        "$versionStr+dev-${grgit.log()[0].abbreviatedId}"
-    } else {
-        "$versionStr+dev-nogit"
-    }
+    // no Minecraft version / dev suffix in the artefact version on purpose
+    version = properties["mod_version"].toString()
 }
 
 val isBundlingSearchables = properties["bundle_searchables"] == "true"
