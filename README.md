@@ -61,6 +61,12 @@ Fabric 客户端存储/搜索模组 **Chest Tracker** 的 1.21.11 维护分支�
 
 产物在 `build/libs/`。
 
+构建前置（依赖来自 ponuing 的 GitHub Packages）：
+
+- `red.jackf:whereisit` 与 `red.jackf.jackfredlib:*` 需要凭据，设置环境变量
+  `GITHUB_ACTOR` / `GITHUB_TOKEN`（token 需 `read:packages`），或先把这两个库
+  `publishToMavenLocal` 到本机 `~/.m2`。
+
 ## 许可与署名
 
 本项目沿用 **LGPL-3.0-only**，详见 [LICENSE](LICENSE)。
