@@ -6,35 +6,37 @@
 [![License](https://img.shields.io/badge/License-LGPL--3.0-orange?style=for-the-badge)](LICENSE)
 [![Fabric](https://img.shields.io/badge/Loader-Fabric-DBB69C?style=for-the-badge)]()
 
-Fabric 客户端存储/搜索模组 **Chest Tracker** 的 1.21.11 维护分支，由 **Mgmt_Dept** 维护。
+**English** | [中文](README.zh-CN.md)
 
-基于 [JackFred2/ChestTracker](https://github.com/JackFred2/ChestTracker)（原作者 JackFred，LGPL-3.0-only）与
-[ponuing/ChestTracker](https://github.com/ponuing/ChestTracker) 的 1.21.11 移植版本。
+Fabric client-side storage and search mod **Chest Tracker**, 1.21.11 maintenance fork maintained by **Mgmt_Dept**.
 
-本分支新增/修改的内容：
+Based on [JackFred2/ChestTracker](https://github.com/JackFred2/ChestTracker) (original author JackFred, LGPL-3.0-only) and the 1.21.11 port by [ponuing/ChestTracker](https://github.com/ponuing/ChestTracker).
 
-- **服务端搜索半径限制**：半径默认跟随服务器 `view-distance`，登录时下发给客户端，
-  限制 WhereIsIt 高亮和世界内名称渲染的距离；GUI 物品列表保持全图可查。
-- **附近容器内容同步**：打开箱子追踪界面（或 Jade 提示、Litematica 材料列表）时，
-  客户端向服务端请求一次附近容器内容，服务端扫描后回发；界面会自动刷新，
-  未打开过的箱子也能显示物品。
-- **高亮优化**：搜索时优先使用本地同步的容器数据，避免服务端逐方块暴力扫描和限流刷屏。
-- **Litematica 0.26 兼容**：材料列表的搜索/统计按钮在 0.25.x 与 0.26.x 均可用。
+Changes in this fork:
 
-## 安装
+- **Server-side search radius limit**: the radius follows the server `view-distance` by default and is sent to clients on join.
+  It caps WhereIsIt highlights and in-world name rendering; the GUI item list still searches the whole memory bank.
+- **Nearby container sync**: opening the Chest Tracker screen (or a Jade tooltip / Litematica material list) makes the
+  client ask the server for the contents of nearby containers once. The server scans and replies, and the screen refreshes
+  automatically, so containers you never opened are shown as well.
+- **Highlight optimization**: search now prefers locally synced container data, avoiding the server-side brute-force
+  block scan and its rate-limit spam.
+- **Litematica 0.26 compatibility**: the material list search/count buttons work on both 0.25.x and 0.26.x.
 
-客户端与服务端放置同一个 jar。
+## Install
 
-必需依赖：
+Use the same jar on the client and on the server.
+
+Required:
 
 - [Fabric API](https://modrinth.com/mod/fabric-api)
 - [YACL](https://modrinth.com/mod/yacl)
 
-已内嵌：WhereIsIt、Searchables。
+Embedded: WhereIsIt, Searchables.
 
-## 服务端配置
+## Server configuration
 
-首次启动生成 `config/chesttracker-server.json`：
+Generated on first start at `config/chesttracker-server.json`:
 
 ```json
 {
@@ -45,40 +47,36 @@ Fabric 客户端存储/搜索模组 **Chest Tracker** 的 1.21.11 维护分支�
 }
 ```
 
-| 字段 | 说明 |
+| Field | Description |
 | --- | --- |
-| `enabled` | 是否启用限制 |
-| `maxRangeChunks` | `0` = 跟随服务器视距；`>0` = 固定区块数 |
-| `enforceItemListRange` | 是否限制 GUI 物品列表范围（默认关闭） |
-| `enforceSearchRange` | 是否限制搜索/高亮范围（默认开启） |
+| `enabled` | Whether the limits are active |
+| `maxRangeChunks` | `0` = follow the server view-distance; `>0` = fixed chunk radius |
+| `enforceItemListRange` | Cap the GUI item list range (off by default) |
+| `enforceSearchRange` | Cap the search/highlight range (on by default) |
 
-修改后在服务器执行 `/reload` 或重启。
+Run `/reload` on the server, or restart it, after editing.
 
-## 构建
+## Build
 
-需要 JDK 21：
+Requires JDK 21:
 
 ```bash
-# 1. 放入 Litematica / MaLiLib 的对应版本 jar（仅编译期需要，不随本仓库分发）
-#    下载后放到 libs/
-# 2. 构建
+# 1. Put the matching Litematica / MaLiLib jars into libs/ (compile only, not bundled)
+# 2. Build
 ./gradlew build
 ```
 
-产物在 `build/libs/`。
+The output is in `build/libs/`.
 
-构建前置（依赖来自 ponuing 的 GitHub Packages）：
+Build prerequisites (dependencies come from ponuing's GitHub Packages):
 
-- `red.jackf:whereisit` 与 `red.jackf.jackfredlib:*` 需要凭据，设置环境变量
-  `GITHUB_ACTOR` / `GITHUB_TOKEN`（token 需 `read:packages`），或先把这两个库
-  `publishToMavenLocal` 到本机 `~/.m2`。
+- `red.jackf:whereisit` and `red.jackf.jackfredlib:*` need credentials. Set `GITHUB_ACTOR` / `GITHUB_TOKEN`
+  (token needs `read:packages`), or `publishToMavenLocal` both libraries first.
 
-## 许可与署名
+## License
 
-本项目沿用 **LGPL-3.0-only**，详见 [LICENSE](LICENSE)。
+LGPL-3.0-only, see [LICENSE](LICENSE).
 
-- 原作者：JackFred（[ChestTracker](https://github.com/JackFred2/ChestTracker)）
-- 1.21.11 移植：ponuing（[仓库](https://github.com/ponuing/ChestTracker)）
-- 本分支修改与维护：Mgmt_Dept
-
-修改说明见 [NOTICE](NOTICE)。
+- Original author: JackFred ([ChestTracker](https://github.com/JackFred2/ChestTracker))
+- 1.21.11 port: ponuing ([repository](https://github.com/ponuing/ChestTracker))
+- Fork modifications and maintenance: Mgmt_Dept
