@@ -1,10 +1,9 @@
-# Chest Tracker (1.21.11, server sync fork)
+# Chest Tracker
 
 [![Stars](https://img.shields.io/github/stars/prdpmftm/chesttracker-server-sync?style=for-the-badge&logo=github&logoColor=white&label=Stars&color=yellow)](https://github.com/prdpmftm/chesttracker-server-sync/stargazers)
 [![Issues](https://img.shields.io/github/issues/prdpmftm/chesttracker-server-sync?style=for-the-badge&label=Issues&color=green)](https://github.com/prdpmftm/chesttracker-server-sync/issues)
 [![Release](https://img.shields.io/github/v/release/prdpmftm/chesttracker-server-sync?style=for-the-badge&label=Release&color=blue)](https://github.com/prdpmftm/chesttracker-server-sync/releases)
 [![License](https://img.shields.io/badge/License-LGPL--3.0-orange?style=for-the-badge)](LICENSE)
-[![Minecraft](https://img.shields.io/badge/Minecraft-1.21.11-3C8527?style=for-the-badge&logo=minecraft&logoColor=white)]()
 [![Fabric](https://img.shields.io/badge/Loader-Fabric-DBB69C?style=for-the-badge)]()
 
 Fabric 客户端存储/搜索模组 **Chest Tracker** 的 1.21.11 维护分支，由 **Mgmt_Dept** 维护。
