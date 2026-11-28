@@ -1,8 +1,8 @@
 # Chest Tracker
 
-[![Stars](https://img.shields.io/github/stars/prdpmftm/chesttracker-server-sync?style=for-the-badge&logo=github&logoColor=white&label=Stars&color=yellow)](https://github.com/prdpmftm/chesttracker-server-sync/stargazers)
-[![Issues](https://img.shields.io/github/issues/prdpmftm/chesttracker-server-sync?style=for-the-badge&label=Issues&color=green)](https://github.com/prdpmftm/chesttracker-server-sync/issues)
-[![Release](https://img.shields.io/github/v/release/prdpmftm/chesttracker-server-sync?style=for-the-badge&label=Release&color=blue)](https://github.com/prdpmftm/chesttracker-server-sync/releases)
+[![Stars](https://img.shields.io/github/stars/prdpmftm/ChestTracker?style=for-the-badge&logo=github&logoColor=white&label=Stars&color=yellow)](https://github.com/prdpmftm/ChestTracker/stargazers)
+[![Issues](https://img.shields.io/github/issues/prdpmftm/ChestTracker?style=for-the-badge&label=Issues&color=green)](https://github.com/prdpmftm/ChestTracker/issues)
+[![Release](https://img.shields.io/github/v/release/prdpmftm/ChestTracker?style=for-the-badge&label=Release&color=blue)](https://github.com/prdpmftm/ChestTracker/releases)
 [![License](https://img.shields.io/badge/License-LGPL--3.0-orange?style=for-the-badge)](LICENSE)
 [![Fabric](https://img.shields.io/badge/Loader-Fabric-DBB69C?style=for-the-badge)]()
 
