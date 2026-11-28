@@ -29,8 +29,8 @@ if (System.getenv().containsKey("NEW_TAG")) {
     version = System.getenv("NEW_TAG").substring(1)
 } else {
     canPublish = false
-    // no Minecraft version / dev suffix in the artefact version on purpose
-    version = properties["mod_version"].toString()
+    // artefact version: mod version + Minecraft version
+    version = "${properties["mod_version"]}+${properties["minecraft_version"]!!}"
 }
 
 val isBundlingSearchables = properties["bundle_searchables"] == "true"
