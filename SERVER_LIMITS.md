@@ -25,6 +25,9 @@ GUI 里的物品列表和全图搜索保持不变。
 | `maxRangeChunks` | `0` = 跟随服务器视距（推荐，改视距即生效）；`>0` = 固定用这个区块数 |
 | `enforceItemListRange` | 是否限制 GUI 物品列表范围，默认 `false`（保持全图可查） |
 | `enforceSearchRange` | 是否限制搜索范围，也就是 WhereIsIt 高亮和世界内名字渲染，默认 `true` |
+| `nearbyContainerSyncEnabled` | 是否允许客户端请求附近容器内容，默认 `true`；敏感服务器建议设 `false` |
+| `nearbyContainerSyncPermissionLevel` | `0` = 所有玩家可用；`>0` = 仅 OP 可用 |
+| `nearbyContainerScanCooldownMs` | 同一玩家两次扫描的最小间隔（毫秒），默认 `500` |
 
 改完执行 `/reload`（或重启），会重新读取并给在线玩家重新下发。
 
@@ -85,6 +88,14 @@ JAVA_HOME=/usr/lib/jvm/java-21-openjdk-arm64 \
   0.26 去掉了 `exportType` 字段，模组改为反射读取（字段不存在时用固定偏移），不会因版本差异崩溃；
   相关注入点也设置了 `require = 0`，将来结构变化最多是按钮不显示，不会崩游戏。
 - 服务端同时装 Jade 时会记录一条 `Failed to load plugin` 的 ERROR，不影响功能。
+
+## 安全说明
+
+- 半径、扫描范围完全由服务端决定，客户端只能“请求”，不能指定范围。
+- 单次回发最多 256 个容器、1024 个物品；客户端缓存最多 256 个容器、2048 个物品。
+- 每个玩家默认 0.5 秒内最多扫描一次，另有全局 50ms 一次扫描的预算，防止多人同时请求打满 CPU。
+- **注意**：该功能本质是“服务端授权透视”——开启时，玩家能看到附近所有容器内容（包括上锁容器，模组无法判断锁）。
+  公共生存服建议把 `nearbyContainerSyncPermissionLevel` 调成 `2`（仅 OP），或直接关闭。
 
 ## 已知限制
 

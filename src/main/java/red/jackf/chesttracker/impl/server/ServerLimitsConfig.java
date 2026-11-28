@@ -40,6 +40,13 @@ public final class ServerLimitsConfig {
      */
     public boolean enforceSearchRange = true;
 
+    /** Allow clients to request the contents of the containers around them. */
+    public boolean nearbyContainerSyncEnabled = true;
+    /** 0 = every player, 2 = operators only, 4 = server owners only (vanilla permission levels). */
+    public int nearbyContainerSyncPermissionLevel = 0;
+    /** Minimum time between two scans for the same player, in milliseconds. */
+    public int nearbyContainerScanCooldownMs = 500;
+
 
     public static ServerLimitsConfig get() {
         return current;

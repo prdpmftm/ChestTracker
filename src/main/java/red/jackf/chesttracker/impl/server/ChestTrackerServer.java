@@ -29,6 +29,9 @@ public class ChestTrackerServer implements ModInitializer {
     /** Last time an on-demand refresh was served, used to rate limit manual requests. */
     private static final Map<UUID, Long> LAST_SCAN = new HashMap<>();
     private static final long SCAN_COOLDOWN_MS = 500;
+    /** Global budget so many players asking at once cannot flood the server with scans. */
+    private static final long GLOBAL_SCAN_INTERVAL_MS = 50;
+    private static long lastGlobalScan = 0;
 
     @Override
     public void onInitialize() {
@@ -57,12 +60,28 @@ public class ChestTrackerServer implements ModInitializer {
         // subscribing also serves as an immediate refresh request; periodic push keeps it live
         ServerPlayNetworking.registerGlobalReceiver(RequestNearbyContainersPayload.TYPE, (payload, context) -> {
             ServerPlayer player = context.player();
+            ServerLimitsConfig config = ServerLimitsConfig.get();
+
+            // never trust the client: the feature can be disabled and gated to operators
+            if (!config.nearbyContainerSyncEnabled) return;
+            if (config.nearbyContainerSyncPermissionLevel > 0) {
+                var server = player.level().getServer();
+                if (server == null || !server.getPlayerList().isOp(player.nameAndId())) return;
+            }
+
             long now = System.currentTimeMillis();
+            long cooldown = Math.max(100, config.nearbyContainerScanCooldownMs);
             Long last = LAST_SCAN.get(player.getUUID());
-            if (last != null && now - last < SCAN_COOLDOWN_MS) return;
+            if (last != null && now - last < cooldown) return;
             LAST_SCAN.put(player.getUUID(), now);
 
-            context.server().execute(() -> pushContents(player));
+            context.server().execute(() -> {
+                // global rate limit, checked on the server thread
+                long tickNow = System.currentTimeMillis();
+                if (tickNow - lastGlobalScan < GLOBAL_SCAN_INTERVAL_MS) return;
+                lastGlobalScan = tickNow;
+                pushContents(player);
+            });
         });
 
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> LAST_SCAN.remove(handler.player.getUUID()));

@@ -13,7 +13,15 @@ public final class ClientServerLimits {
     }
 
     public static void apply(ServerLimitsPayload payload) {
-        current = payload.maxRangeBlocks() > 0 ? payload : null;
+        int blocks = payload.maxRangeBlocks();
+        // clamp so a broken/hostile server cannot make ranges negative or absurdly large
+        if (blocks <= 0) {
+            current = null;
+            return;
+        }
+        int clamped = Math.max(4, Math.min(1024, blocks));
+        current = clamped == blocks ? payload
+                : new ServerLimitsPayload(clamped, payload.enforceItemListRange(), payload.enforceSearchRange());
     }
 
     public static void clear() {

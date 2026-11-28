@@ -18,6 +18,8 @@ import java.util.Optional;
  */
 public final class NearbyContainers {
     private static final long CACHE_MS = 5000;
+    private static final int MAX_CONTAINERS = 256;
+    private static final int MAX_ITEMS = 2048;
     private static final long REQUEST_INTERVAL_MS = 1500;
 
     private static volatile Map<BlockPos, List<ItemStack>> containers = Map.of();
@@ -52,8 +54,11 @@ public final class NearbyContainers {
 
     public static void accept(NearbyContainersPayload payload) {
         Map<BlockPos, List<ItemStack>> map = new HashMap<>();
+        int items = 0;
         for (var entry : payload.containers()) {
+            if (map.size() >= MAX_CONTAINERS || items >= MAX_ITEMS) break;
             map.put(entry.pos(), entry.items());
+            items += entry.items().size();
         }
         containers = map;
         lastResponse = System.currentTimeMillis();
