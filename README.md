@@ -23,6 +23,21 @@ Changes in this fork:
   block scan and its rate-limit spam.
 - **Litematica 0.26 compatibility**: the material list search/count buttons work on both 0.25.x and 0.26.x.
 
+## Usage
+
+- Press `Y` to search by an item stack (this uses the Where Is It keybind).
+- Press `GRAVE` (`` ` ``) to open the main GUI. Click an item to search for it in the current dimension;
+  use the search bar and its filters to narrow down the results.
+- The icons down the left side of the GUI are memory banks (one per dimension); click one to switch.
+- When online, the server may cap how far highlights and material counts can see (see Server configuration below).
+
+For more details, see the upstream wiki: https://docs.jackf.red/chest-tracker
+
+## Translations
+
+The in-game texts follow the upstream translations (including `zh_cn`). This README is available in
+[English](README.md) and [中文](README.zh-CN.md).
+
 ## Install
 
 Use the same jar on the client and on the server.
