@@ -96,5 +96,6 @@ public final class NearbyContainers {
     public static void clear() {
         containers = Map.of();
         lastResponse = 0;
+        lastRequest = 0;
     }
 }

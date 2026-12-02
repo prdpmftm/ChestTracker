@@ -52,7 +52,8 @@ public final class NearbyContainerScanner {
                     List<ItemStack> items = new ArrayList<>();
                     for (int i = 0; i < container.getContainerSize(); i++) {
                         ItemStack stack = container.getItem(i);
-                        if (!stack.isEmpty()) items.add(stack.copy());
+                        // a broken modded container may return null; never let it kill the scan
+                        if (stack != null && !stack.isEmpty()) items.add(stack.copy());
                     }
                     if (items.isEmpty()) continue;
                     // modded containers can have more slots than the payload codec allows
