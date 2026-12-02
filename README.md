@@ -88,6 +88,10 @@ Build prerequisites (dependencies come from ponuing's GitHub Packages):
 - `red.jackf:whereisit` and `red.jackf.jackfredlib:*` need credentials. Set `GITHUB_ACTOR` / `GITHUB_TOKEN`
   (token needs `read:packages`), or `publishToMavenLocal` both libraries first.
 
+## Community
+
+QQ group: **1126223776** (Chinese community for support and feedback).
+
 ## License
 
 LGPL-3.0-only, see [LICENSE](LICENSE).

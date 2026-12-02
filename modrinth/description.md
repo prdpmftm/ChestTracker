@@ -54,6 +54,12 @@ WhereIsIt and Searchables are embedded.
 
 Client and server use the same jar.
 
+## Community
+
+QQ group: **1126223776** (Chinese community for support and feedback).
+
+中文交流群：**1126223776**
+
 ## Links
 
 - Source: https://github.com/prdpmftm/ChestTracker
