@@ -97,7 +97,8 @@ public final class ServerLimitsConfig {
      */
     public int resolveChunks(net.minecraft.server.MinecraftServer server) {
         if (!enabled) return 0;
-        if (maxRangeChunks > 0) return maxRangeChunks;
+        // clamp so a malformed config cannot overflow chunks * 16 when sent to the client
+        if (maxRangeChunks > 0) return Math.min(maxRangeChunks, 512);
         int viewDistance = 10;
         try {
             viewDistance = server.getPlayerList().getViewDistance();

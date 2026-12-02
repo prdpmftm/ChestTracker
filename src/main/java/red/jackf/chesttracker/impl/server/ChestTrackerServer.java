@@ -9,6 +9,7 @@ import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.permissions.Permissions;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import red.jackf.chesttracker.impl.network.NearbyContainersPayload;
@@ -64,10 +65,9 @@ public class ChestTrackerServer implements ModInitializer {
 
             // never trust the client: the feature can be disabled and gated to operators
             if (!config.nearbyContainerSyncEnabled) return;
-            if (config.nearbyContainerSyncPermissionLevel > 0) {
-                var server = player.level().getServer();
-                if (server == null || !server.getPlayerList().isOp(player.nameAndId())) return;
-            }
+            // use the real permission level: isOp() would let a level-1 op pass a level-4 gate
+            if (config.nearbyContainerSyncPermissionLevel > 0
+                    && !hasPermissionLevel(player, config.nearbyContainerSyncPermissionLevel)) return;
 
             long now = System.currentTimeMillis();
             long cooldown = Math.max(100, config.nearbyContainerScanCooldownMs);
@@ -92,6 +92,16 @@ public class ChestTrackerServer implements ModInitializer {
             ServerLimitsConfig.load();
             for (ServerPlayer player : server.getPlayerList().getPlayers()) sendLimits(player);
         });
+    }
+
+    /** Map the old numeric permission level to the 1.21.11 permission set. */
+    private static boolean hasPermissionLevel(ServerPlayer player, int level) {
+        return switch (level) {
+            case 1 -> player.permissions().hasPermission(Permissions.COMMANDS_MODERATOR);
+            case 2 -> player.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER);
+            case 3 -> player.permissions().hasPermission(Permissions.COMMANDS_ADMIN);
+            default -> player.permissions().hasPermission(Permissions.COMMANDS_OWNER);
+        };
     }
 
     /** Send the contents of the containers around {@code player}, on demand. */

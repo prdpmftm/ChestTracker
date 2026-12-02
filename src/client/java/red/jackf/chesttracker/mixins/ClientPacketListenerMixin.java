@@ -8,15 +8,14 @@ import net.minecraft.network.Connection;
 import net.minecraft.network.protocol.game.ClientboundRespawnPacket;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.level.Level;
-import org.spongepowered.asm.mixin.Debug;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import red.jackf.chesttracker.api.providers.ProviderUtils;
+import red.jackf.chesttracker.impl.server.NearbyContainers;
 
-@Debug(export = true)
 @Mixin(ClientPacketListener.class)
 public abstract class ClientPacketListenerMixin extends ClientCommonPacketListenerImpl {
     protected ClientPacketListenerMixin(Minecraft minecraft, Connection connection, CommonListenerCookie commonListenerCookie) {
@@ -41,6 +40,8 @@ public abstract class ClientPacketListenerMixin extends ClientCommonPacketListen
     @Inject(method = "handleRespawn", at = @At("RETURN"))
     private void ct$onRespawn(ClientboundRespawnPacket packet, CallbackInfo ci) {
         if (this.ct$oldDimension != null && this.ct$newDimension != null) {
+            // cached containers are keyed by BlockPos only; do not leak them across dimensions
+            if (!this.ct$oldDimension.equals(this.ct$newDimension)) NearbyContainers.clear();
             ProviderUtils.getCurrentProvider().ifPresent(provider -> {
                 provider.onRespawn(this.ct$oldDimension, this.ct$newDimension);
             });

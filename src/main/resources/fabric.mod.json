@@ -14,9 +14,9 @@
     "Mgmt_Dept - maintenance, server side limits and container sync"
   ],
   "contact": {
-    "homepage": "https://modrinth.com/mod/chest-tracker-port",
-    "sources": "https://github.com/ponuing/ChestTracker",
-    "issues": "https://github.com/ponuing/ChestTracker/issues"
+    "homepage": "https://modrinth.com/mod/chest-tracker-mgmtdept",
+    "sources": "https://github.com/prdpmftm/ChestTracker",
+    "issues": "https://github.com/prdpmftm/ChestTracker/issues"
   },
   "license": "LGPL-3.0-only",
   "icon": "assets/chesttracker/icon.png",
@@ -54,8 +54,8 @@
   "custom": {
     "modmenu": {
       "links": {
-        "modmenu.issues": "https://github.com/ponuing/ChestTracker/issues",
-        "modmenu.github_releases": "https://github.com/ponuing/ChestTracker/releases"
+        "modmenu.issues": "https://github.com/prdpmftm/ChestTracker/issues",
+        "modmenu.github_releases": "https://github.com/prdpmftm/ChestTracker/releases"
       }
     }
   },
