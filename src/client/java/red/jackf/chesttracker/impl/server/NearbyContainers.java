@@ -35,10 +35,12 @@ public final class NearbyContainers {
         requestNow();
     }
 
-    /** Force a refresh, used when the Chest Tracker screen is opened. */
+    /** Ask for a refresh; throttled so typing in the search bar does not spam the server. */
     public static void requestNow() {
+        long now = System.currentTimeMillis();
+        if (now - lastRequest < 200) return;
         if (!ClientPlayNetworking.canSend(RequestNearbyContainersPayload.TYPE)) return;
-        lastRequest = System.currentTimeMillis();
+        lastRequest = now;
         ClientPlayNetworking.send(new RequestNearbyContainersPayload());
     }
 
@@ -77,6 +79,7 @@ public final class NearbyContainers {
     /** Items of containers the memory bank does not know about yet (never opened). */
     public static List<ItemStack> itemsNotRecorded(red.jackf.chesttracker.api.memory.MemoryBank bank, net.minecraft.world.level.Level level) {
         List<ItemStack> out = new ArrayList<>();
+        if (level == null) return out;
         for (var entry : containers.entrySet()) {
             if (bank.getMemory(level, entry.getKey()).isEmpty()) out.addAll(entry.getValue());
         }

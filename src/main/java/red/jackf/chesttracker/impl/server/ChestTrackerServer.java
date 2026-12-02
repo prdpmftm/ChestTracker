@@ -15,7 +15,7 @@ import red.jackf.chesttracker.impl.network.NearbyContainersPayload;
 import red.jackf.chesttracker.impl.network.RequestNearbyContainersPayload;
 import red.jackf.chesttracker.impl.network.ServerLimitsPayload;
 
-import java.util.HashMap;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.Map;
 import java.util.UUID;
 
@@ -27,7 +27,7 @@ public class ChestTrackerServer implements ModInitializer {
     private static final Logger LOGGER = LogManager.getLogger("chesttracker/server");
 
     /** Last time an on-demand refresh was served, used to rate limit manual requests. */
-    private static final Map<UUID, Long> LAST_SCAN = new HashMap<>();
+    private static final Map<UUID, Long> LAST_SCAN = new ConcurrentHashMap<>();
     private static final long SCAN_COOLDOWN_MS = 500;
     /** Global budget so many players asking at once cannot flood the server with scans. */
     private static final long GLOBAL_SCAN_INTERVAL_MS = 50;

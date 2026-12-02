@@ -21,7 +21,7 @@ public final class ServerLimitsConfig {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
     private static final String FILE_NAME = "chesttracker-server.json";
 
-    private static ServerLimitsConfig current = new ServerLimitsConfig();
+    private static volatile ServerLimitsConfig current = new ServerLimitsConfig();
 
     public boolean enabled = true;
     /**

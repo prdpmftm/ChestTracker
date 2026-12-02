@@ -1,6 +1,7 @@
 package red.jackf.chesttracker.impl.compat.mods;
 
 import net.fabricmc.api.EnvType;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.fabricmc.api.Environment;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
@@ -10,6 +11,7 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
 import red.jackf.chesttracker.api.providers.ProviderUtils;
 import red.jackf.chesttracker.impl.memory.MemoryBankAccessImpl;
+import red.jackf.chesttracker.impl.network.RequestNearbyContainersPayload;
 import red.jackf.chesttracker.impl.server.NearbyContainers;
 import red.jackf.whereisit.api.SearchRequest;
 import red.jackf.whereisit.api.SearchResult;
@@ -31,7 +33,7 @@ public class ChestTrackerWhereIsItPlugin implements WhereIsItClientPlugin {
                     .ifPresent(bank -> results.addAll(bank.doSearch(key, request))));
 
             // 2. containers synced from the server (never opened), avoids the slow server side scan
-            NearbyContainers.requestNow();
+            NearbyContainers.requestIfNeeded();
             for (var entry : NearbyContainers.entries().entrySet()) {
                 for (ItemStack stack : entry.getValue()) {
                     if (SearchRequest.check(stack, request)) {
@@ -44,7 +46,12 @@ public class ChestTrackerWhereIsItPlugin implements WhereIsItClientPlugin {
             // never expose hoppers or chest minecarts through search either
             results.removeIf(result -> isHidden(result.pos()));
 
-            // always handle it locally: WhereIsIt's fallback is a server side brute force scan
+            // If we have no data at all and the server cannot sync (singleplayer / server without
+            // the mod), let WhereIsIt run its own search instead of returning an empty result.
+            boolean serverCanSync = ClientPlayNetworking.canSend(RequestNearbyContainersPayload.TYPE);
+            if (results.isEmpty() && NearbyContainers.entries().isEmpty() && !serverCanSync) return false;
+
+            // otherwise handle it locally: WhereIsIt's fallback is a server side brute force scan
             // that would reveal hoppers / minecarts again, and is expensive
             resultConsumer.accept(results);
             return true;

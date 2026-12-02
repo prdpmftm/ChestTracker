@@ -317,7 +317,8 @@ public class ChestTrackerScreen extends Screen {
 
             // containers around the player that were never opened come from the server
             var extras = NearbyContainers.itemsNotRecorded(bank, Minecraft.getInstance().level);
-            this.items = extras.isEmpty() ? counted : mergeStacks(counted, extras);
+            this.items = extras.isEmpty() ? counted
+                    : mergeStacks(counted, extras).stream().sorted(itemSort.sort).toList();
 
             filter(this.search.getValue());
         });
