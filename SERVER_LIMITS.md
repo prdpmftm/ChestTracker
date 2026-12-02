@@ -81,13 +81,15 @@ JAVA_HOME=/usr/lib/jvm/java-21-openjdk-arm64 \
 - 真实 Fabric 1.21.11 服务端（loader 0.18.2）加载，59 个模组，正常 `Done`
 - 视距改为 6 后，启动日志输出 `96 blocks (6 chunks)`，配置项与预期一致
 - 服务端无崩溃
+- 专用服务器（Java 21）启动到 `Done`，Jade 入口加载无异常
+- 配置 `maxRangeChunks=4`、`enforceItemListRange=false` 后，启动日志为 `64 blocks (4 chunks) - itemList=false`
 
 ## 兼容性
 
 - **Litematica 0.25.x / 0.26.x**：材料列表的“搜索缺失物品”“材料统计”按钮均可用。
   0.26 去掉了 `exportType` 字段，模组改为反射读取（字段不存在时用固定偏移），不会因版本差异崩溃；
   相关注入点也设置了 `require = 0`，将来结构变化最多是按钮不显示，不会崩游戏。
-- 服务端同时装 Jade 时会记录一条 `Failed to load plugin` 的 ERROR，不影响功能。
+- 服务端同时装 Jade 时，Jade 入口按双端安全方式加载，不再因客户端预览类缺失而报错。
 
 ## 安全说明
 
@@ -100,6 +102,4 @@ JAVA_HOME=/usr/lib/jvm/java-21-openjdk-arm64 \
 
 ## 已知限制
 
-- 服务端同时装 Jade 时会记录一条 `Failed to load plugin ... ChestTrackerJadePlugin` 的 ERROR：
-  这是 Jade 主动反射加载客户端插件类被 `@Environment(CLIENT)` 拦下，不影响功能。
 - 视距取的是服务器全局值，不是每个玩家各自的视距。
