@@ -1,6 +1,6 @@
 # Chest Tracker（1.21.11）+ 服务端视距限制
 
-基于社区移植版 `ponuing/ChestTracker` 的 `1.21.11` 分支构建，当前版本 2.9.0。
+基于社区移植版 `ponuing/ChestTracker` 的 `1.21.11` 分支构建，当前版本 2.9.1。
 
 服务端功能：按**服务器视距**（`server.properties` 的 `view-distance`）自动决定搜索半径，
 玩家登录时下发；客户端只把**世界内高亮/名称渲染**限制在这个半径内，
