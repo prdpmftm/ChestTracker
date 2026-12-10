@@ -13,7 +13,8 @@
 
 Modrinth 项目：`chest-tracker-mgmtdept`（项目 ID `L3LRH06A`，团队 `epa5lJtO`）。
 当前 **status = processing（审核中）**，因此匿名访问 404，带作者令牌才能读到。
-已上传版本：`2.9.0+1.21.11`、`2.9.1+1.21.11`（有两条重复的 2.9.1 记录）。
+已上传版本：`2.9.0+1.21.11`、`2.9.1+1.21.11`（两条重复记录）、`2.9.2+1.21.11`。
+2.9.2 已同时发布到 Modrinth 与 GitHub Release（tag `v2.9.2`）。
 
 ## 2. 技术栈
 
@@ -122,7 +123,8 @@ scripts/fetch-deps.sh   # 一次性：拉取公开源依赖
 2. **构建依赖已脚本化**：`scripts/fetch-deps.sh` 从公开 Release 下载
    WhereIsIt/JackFredLib/Litematica/malilib，不再需要 GitHub Packages 凭据。
 3. **CI**：已添加 `.github/workflows/build.yml`，push / PR 时用 JDK 21 自动构建并上传 jar。
-4. **Modrinth 重复版本**：`2.9.1+1.21.11` 有两条记录，其中一条应删除/合并。
+4. **Modrinth 重复版本**：`2.9.1+1.21.11` 仍有两条记录（`WxsVC3d6` 与 `IRpWRbDu`），
+   建议删掉没有下载量的较新那条，避免用户下错。
 5. **审核状态**：项目处于 processing，确认 Moderation 的反馈后再发新版本。
 6. 代码层面可继续处理的小问题：`ChestTracker.java` 中 DISCONNECT 注册块缩进错乱；
    `Constants.java` 的 "TODO: Make user configurable"；`EditMemoryBankScreen` 的内部 hack。
