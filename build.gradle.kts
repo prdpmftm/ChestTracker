@@ -239,6 +239,11 @@ dependencies {
     //modCompileOnly("maven.modrinth:malilib:${properties["malilib_version"]}")
     modCompileOnly(fileTree("libs"))
 
+    // JackFredLib module jars (api/base, client/gps, client/toasts, ...) extracted from the
+    // WhereIsIt jar. Loom keeps jars nested inside a mod dependency out of the compile
+    // classpath, so add them explicitly; at runtime WhereIsIt's jar-in-jar provides them.
+    modCompileOnly(fileTree("libs/jackfredlib"))
+
     //modLocalRuntime("maven.modrinth:litematica:${properties["litematica_version"]}")
     //modLocalRuntime("maven.modrinth:malilib:${properties["malilib_version"]}")
 }

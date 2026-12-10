@@ -46,3 +46,5 @@ libs/
 
 # build output
 *.jar
+# the Gradle wrapper jar is part of the build tooling and must be committed
+!gradle/wrapper/gradle-wrapper.jar
