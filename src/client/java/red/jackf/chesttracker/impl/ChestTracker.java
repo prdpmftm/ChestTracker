@@ -103,7 +103,8 @@ public class ChestTracker implements ClientModInitializer {
                     // redraw the open screen so freshly synced containers show up immediately
                     if (context.client().screen instanceof ChestTrackerScreen screen) screen.refreshFromNearby();
                 }));
-                ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
+
+        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
             ClientServerLimits.clear();
             NearbyContainers.clear();
         });

@@ -119,9 +119,9 @@ scripts/fetch-deps.sh   # 一次性：拉取公开源依赖
 ## 8. 已知问题与维护建议
 
 1. **仓库卫生**：`.gitignore` 的 `*.jar` 误伤 wrapper jar；应改为只忽略 `build/`、`libs/` 等目录。
-2. **构建不可复现**：私有 GitHub Packages + 手工 `libs/`。建议增加一个
-   `scripts/fetch-deps.sh`：从公开 Release 下载 WhereIsIt/JackFredLib/Litematica/malilib 并安装到 mavenLocal。
-3. **没有 CI**：仓库无 `.github/workflows`，发布全靠本地。可以加一个 `build.yml`（push 时编译）。
+2. **构建依赖已脚本化**：`scripts/fetch-deps.sh` 从公开 Release 下载
+   WhereIsIt/JackFredLib/Litematica/malilib，不再需要 GitHub Packages 凭据。
+3. **CI**：已添加 `.github/workflows/build.yml`，push / PR 时用 JDK 21 自动构建并上传 jar。
 4. **Modrinth 重复版本**：`2.9.1+1.21.11` 有两条记录，其中一条应删除/合并。
 5. **审核状态**：项目处于 processing，确认 Moderation 的反馈后再发新版本。
 6. 代码层面可继续处理的小问题：`ChestTracker.java` 中 DISCONNECT 注册块缩进错乱；

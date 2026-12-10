@@ -9,6 +9,7 @@ import net.minecraft.world.entity.vehicle.minecart.AbstractMinecartContainer;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 import red.jackf.chesttracker.api.providers.ProviderUtils;
 import red.jackf.chesttracker.impl.memory.MemoryBankAccessImpl;
 import red.jackf.chesttracker.impl.network.RequestNearbyContainersPayload;
@@ -16,6 +17,7 @@ import red.jackf.chesttracker.impl.server.NearbyContainers;
 import red.jackf.whereisit.api.SearchRequest;
 import red.jackf.whereisit.api.SearchResult;
 import red.jackf.whereisit.client.api.WhereIsItClientPlugin;
+import org.jetbrains.annotations.Nullable;
 import red.jackf.whereisit.client.api.events.SearchInvoker;
 
 import java.util.ArrayList;
@@ -43,8 +45,10 @@ public class ChestTrackerWhereIsItPlugin implements WhereIsItClientPlugin {
                 }
             }
 
-            // never expose hoppers or chest minecarts through search either
-            results.removeIf(result -> isHidden(result.pos()));
+            // never expose hoppers or chest minecarts through search either: query the minecarts
+            // once for the whole result area instead of once per result
+            List<AbstractMinecartContainer> minecarts = minecartsNear(Minecraft.getInstance().level, results);
+            results.removeIf(result -> isHidden(result.pos(), minecarts));
 
             // If we have no data at all and the server cannot sync (singleplayer / server without
             // the mod), let WhereIsIt run its own search instead of returning an empty result.
@@ -58,10 +62,23 @@ public class ChestTrackerWhereIsItPlugin implements WhereIsItClientPlugin {
         });
     }
 
+    /** Every container minecart inside the area covered by the current results. */
+    private static List<AbstractMinecartContainer> minecartsNear(@Nullable Level level, List<SearchResult> results) {
+        if (level == null || results.isEmpty()) return List.of();
+        AABB bounds = null;
+        for (SearchResult result : results) {
+            AABB box = new AABB(result.pos());
+            bounds = bounds == null ? box : bounds.minmax(box);
+        }
+        return level.getEntitiesOfClass(AbstractMinecartContainer.class, bounds.inflate(1.0));
+    }
+
     /** Chest minecarts and hopper minecarts are never exposed by search. */
-    private static boolean isHidden(BlockPos pos) {
-        Level level = Minecraft.getInstance().level;
-        if (level == null) return false;
-        return !level.getEntitiesOfClass(AbstractMinecartContainer.class, new AABB(pos).inflate(0.5)).isEmpty();
+    private static boolean isHidden(BlockPos pos, List<AbstractMinecartContainer> minecarts) {
+        Vec3 center = Vec3.atCenterOf(pos);
+        for (AbstractMinecartContainer cart : minecarts) {
+            if (cart.getBoundingBox().inflate(0.5).contains(center)) return true;
+        }
+        return false;
     }
 }
