@@ -313,7 +313,8 @@ publishing {
 
 if (canPublish) {
     val lastTag = if (System.getenv("PREVIOUS_TAG") == "NONE") null else System.getenv("PREVIOUS_TAG")
-    val newTag = "v$version"
+    // release tags are bare versions (2.9.2), without a "v" prefix
+    val newTag = version.toString()
 
     var generateChangelogTask: TaskProvider<GenerateChangelogTask>? = null
 
