@@ -19,6 +19,7 @@ import red.jackf.chesttracker.api.memory.Memory;
 import red.jackf.chesttracker.api.memory.MemoryKey;
 import red.jackf.chesttracker.api.providers.ProviderUtils;
 import red.jackf.chesttracker.impl.config.ChestTrackerConfig;
+import red.jackf.chesttracker.impl.server.ClientServerLimits;
 import red.jackf.chesttracker.impl.memory.MemoryBankAccessImpl;
 import red.jackf.chesttracker.impl.memory.MemoryBankImpl;
 import red.jackf.whereisit.client.api.RenderUtils;
@@ -64,8 +65,9 @@ public class NameRenderer {
 
         if (bank.getMetadata().getCompatibilitySettings().nameRenderMode == NameRenderMode.FULL) {
             Map<BlockPos, Memory> named = key.getNamedMemories();
-            int maxRangeSq = ChestTrackerConfig.INSTANCE.instance().rendering.nameRange *
-                    ChestTrackerConfig.INSTANCE.instance().rendering.nameRange;
+            // the server can cap how far a client may render names
+            int nameRange = ClientServerLimits.capSearchRange(ChestTrackerConfig.INSTANCE.instance().rendering.nameRange);
+            int maxRangeSq = nameRange * nameRange;
             Set<BlockPos> alreadyRendering = RenderUtils.getCurrentlyRenderedWithNames();
 
             for (var entry : named.entrySet()) {

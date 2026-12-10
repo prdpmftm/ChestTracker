@@ -13,6 +13,7 @@ import net.minecraft.world.phys.Vec3;
 import red.jackf.chesttracker.api.providers.ProviderUtils;
 import red.jackf.chesttracker.impl.memory.MemoryBankAccessImpl;
 import red.jackf.chesttracker.impl.network.RequestNearbyContainersPayload;
+import red.jackf.chesttracker.impl.server.ClientServerLimits;
 import red.jackf.chesttracker.impl.server.NearbyContainers;
 import red.jackf.whereisit.api.SearchRequest;
 import red.jackf.whereisit.api.SearchResult;
@@ -36,7 +37,17 @@ public class ChestTrackerWhereIsItPlugin implements WhereIsItClientPlugin {
 
             // 2. containers synced from the server (never opened), avoids the slow server side scan
             NearbyContainers.requestIfNeeded();
+            // the server sends everything inside its own limit, which may be larger than the
+            // player's configured search range; honour the smaller of the two here
+            var loadedBank = MemoryBankAccessImpl.INSTANCE.getLoadedInternal().orElse(null);
+            int searchRange = loadedBank == null ? Integer.MAX_VALUE
+                    : ClientServerLimits.capSearchRange(loadedBank.getMetadata().getSearchSettings().searchRange);
+            double rangeSq = searchRange >= Integer.MAX_VALUE / 2
+                    ? Double.MAX_VALUE
+                    : (double) searchRange * searchRange;
+            Vec3 origin = Minecraft.getInstance().player == null ? null : Minecraft.getInstance().player.position();
             for (var entry : NearbyContainers.entries().entrySet()) {
+                if (origin != null && entry.getKey().distToCenterSqr(origin) > rangeSq) continue;
                 for (ItemStack stack : entry.getValue()) {
                     if (SearchRequest.check(stack, request)) {
                         results.add(SearchResult.builder(entry.getKey()).item(stack).build());
