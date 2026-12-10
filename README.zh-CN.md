@@ -5,6 +5,7 @@
 [![Release](https://img.shields.io/github/v/release/prdpmftm/ChestTracker?style=for-the-badge&label=Release&color=blue)](https://github.com/prdpmftm/ChestTracker/releases)
 [![License](https://img.shields.io/badge/License-LGPL--3.0-orange?style=for-the-badge)](LICENSE)
 [![Fabric](https://img.shields.io/badge/Loader-Fabric-DBB69C?style=for-the-badge)]()
+[![Build](https://github.com/prdpmftm/ChestTracker/actions/workflows/build.yml/badge.svg?branch=master)](https://github.com/prdpmftm/ChestTracker/actions/workflows/build.yml)
 
 [English](README.md) | **中文**
 
