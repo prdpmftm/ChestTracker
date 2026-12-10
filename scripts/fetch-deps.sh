@@ -52,12 +52,23 @@ open(os.path.join(dest, "whereisit-" + wi + ".pom"), "w", encoding="utf-8").writ
 # so extract the JackFredLib modules into libs/jackfredlib (added as modCompileOnly).
 out = os.path.join(root, "libs/jackfredlib")
 os.makedirs(out, exist_ok=True)
-with zipfile.ZipFile(io.BytesIO(jar)) as z:
-    for n in z.namelist():
-        name = os.path.basename(n)
-        if n.startswith("META-INF/jars/") and name.startswith("jackfredlib-") and name.endswith(".jar"):
-            open(os.path.join(out, name), "wb").write(z.read(n))
-            print("  extracted", name)
+
+def extract_jackfredlib(data, depth=0):
+    """WhereIsIt nests the jackfredlib *mod* jar, which in turn nests the module jars."""
+    with zipfile.ZipFile(io.BytesIO(data)) as z:
+        for n in z.namelist():
+            name = os.path.basename(n)
+            if not (n.startswith("META-INF/jars/") and name.startswith("jackfredlib-") and name.endswith(".jar")):
+                continue
+            inner = z.read(n)
+            if depth == 0:
+                # the outer jackfredlib jar is only a container, descend into it
+                extract_jackfredlib(inner, 1)
+            else:
+                open(os.path.join(out, name), "wb").write(inner)
+                print("  extracted", name)
+
+extract_jackfredlib(jar)
 PY
 
 echo "==> Litematica / malilib for Minecraft ${MC_VERSION} (Modrinth)"
