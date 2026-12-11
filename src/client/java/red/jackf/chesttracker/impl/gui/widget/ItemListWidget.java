@@ -76,6 +76,19 @@ public class ItemListWidget extends AbstractWidget {
         this.offset = rowOffset * gridWidth;
     }
 
+    /**
+     * AbstractWidget only treats the left button as a valid click, which is why right-clicking an
+     * item did nothing. Accept both buttons and let {@link #onClick} sort them out.
+     */
+    @Override
+    public boolean mouseClicked(MouseButtonEvent event, boolean isDoubleClick) {
+        if (!this.active || !this.visible) return false;
+        if (event.button() != 0 && event.button() != 1) return false;
+        if (!this.isMouseOver(event.x(), event.y())) return false;
+        this.onClick(event, isDoubleClick);
+        return true;
+    }
+
     @Override
     public void onClick(MouseButtonEvent event, boolean isDoubleClick) {
         var items = getOffsetItems();
