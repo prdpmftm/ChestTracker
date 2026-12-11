@@ -64,7 +64,12 @@ public class ChestTrackerWhereIsItPlugin implements WhereIsItClientPlugin {
             // If we have no data at all and the server cannot sync (singleplayer / server without
             // the mod), let WhereIsIt run its own search instead of returning an empty result.
             boolean serverCanSync = ClientPlayNetworking.canSend(RequestNearbyContainersPayload.TYPE);
-            if (results.isEmpty() && NearbyContainers.entries().isEmpty() && !serverCanSync) return false;
+            if (results.isEmpty() && NearbyContainers.entries().isEmpty()) {
+                // no local data and nothing synced yet
+                if (!serverCanSync) return false; // let WhereIsIt run its own search
+                // warm the cache so the next search (JEI/Jade keep the screen open) has data
+                NearbyContainers.requestNow();
+            }
 
             // otherwise handle it locally: WhereIsIt's fallback is a server side brute force scan
             // that would reveal hoppers / minecarts again, and is expensive

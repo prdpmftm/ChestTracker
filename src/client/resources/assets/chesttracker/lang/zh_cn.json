@@ -199,5 +199,8 @@
   "chesttracker.remote_take.fail.cooldown": "操作太快，请稍后再试",
   "chesttracker.remote_take.fail.missing": "附近容器里没有这个物品",
   "chesttracker.remote_take.fail.full": "背包已满",
-  "chesttracker.remote_take.fail.unknown": "远程取物失败"
+  "chesttracker.remote_take.fail.unknown": "远程取物失败",
+  "chesttracker.jade.recorded": "已记录",
+  "chesttracker.jade.nearby": "附近（服务器同步）",
+  "chesttracker.litematica.search": "搜索"
 }

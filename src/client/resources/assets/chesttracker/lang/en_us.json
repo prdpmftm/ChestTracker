@@ -203,5 +203,8 @@
   "chesttracker.remote_take.fail.cooldown": "Too fast, try again in a moment",
   "chesttracker.remote_take.fail.missing": "No nearby container holds that item",
   "chesttracker.remote_take.fail.full": "Your inventory is full",
-  "chesttracker.remote_take.fail.unknown": "Remote take failed"
+  "chesttracker.remote_take.fail.unknown": "Remote take failed",
+  "chesttracker.jade.recorded": "Recorded in memory bank",
+  "chesttracker.jade.nearby": "Nearby (synced from server)",
+  "chesttracker.litematica.search": "Search"
 }

@@ -33,7 +33,8 @@ public abstract class WidgetMaterialListEntryMixin extends WidgetListEntrySortab
         int ignoreButtonWidth = StringUtils.getStringWidth(StringUtils.translate("litematica.gui.button.material_list.ignore"));
 
         if (entry != null) {
-            ButtonGeneric searchButton = new ButtonGeneric(x + width - ignoreButtonWidth - 10, y + 1, -1, true, "Search");
+            ButtonGeneric searchButton = new ButtonGeneric(x + width - ignoreButtonWidth - 10, y + 1, -1, true,
+                    StringUtils.translate("chesttracker.litematica.search"));
 
             ItemStack stack = entry.getStack();
 

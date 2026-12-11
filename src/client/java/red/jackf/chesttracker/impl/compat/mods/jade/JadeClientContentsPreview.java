@@ -1,6 +1,7 @@
 package red.jackf.chesttracker.impl.compat.mods.jade;
 
 import net.minecraft.client.gui.layouts.LayoutElement;
+import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.ItemStack;
@@ -80,6 +81,7 @@ public class JadeClientContentsPreview implements IBlockComponentProvider {
                 if (name != null) {
                     tooltip.replace(JadeIds.CORE_OBJECT_NAME, IThemeHelper.get().title(name));
                 }
+                tooltip.add(Component.translatable("chesttracker.jade.recorded").withStyle(ChatFormatting.DARK_GREEN));
                 shown = true;
             }
         }
@@ -88,7 +90,10 @@ public class JadeClientContentsPreview implements IBlockComponentProvider {
         if (!shown) {
             NearbyContainers.requestIfNeeded();
             NearbyContainers.get(accessor.getPosition())
-                    .ifPresent(items -> possiblyAddItems(tooltip, accessor, config, items));
+                    .ifPresent(items -> {
+                        possiblyAddItems(tooltip, accessor, config, items);
+                        tooltip.add(Component.translatable("chesttracker.jade.nearby").withStyle(ChatFormatting.GRAY));
+                    });
         }
     }
 
