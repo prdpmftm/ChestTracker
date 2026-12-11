@@ -19,6 +19,7 @@ import net.minecraft.world.item.Items;
 import org.jetbrains.annotations.NotNull;
 import red.jackf.chesttracker.impl.config.ChestTrackerConfig;
 import red.jackf.chesttracker.impl.gui.GuiConstants;
+import red.jackf.chesttracker.impl.server.RemoteTake;
 import red.jackf.chesttracker.impl.util.GuiUtil;
 import red.jackf.chesttracker.impl.util.Strings;
 import red.jackf.whereisit.api.SearchRequest;
@@ -82,6 +83,11 @@ public class ItemListWidget extends AbstractWidget {
         int y = (int) ((event.y() - getY()) / GuiConstants.GRID_SLOT_SIZE);
         int index = (y * gridWidth) + x;
         if (index >= items.size()) return;
+        if (event.button() == 1) {
+            // right click: ask the server to take this item out of the closest container
+            RemoteTake.request(items.get(index));
+            return;
+        }
         var request = new SearchRequest();
         SearchRequestPopulator.addItemStack(request, items.get(index), Minecraft.getInstance().hasShiftDown() ? SearchRequestPopulator.Context.FAVOURITE : SearchRequestPopulator.Context.INVENTORY_PRECISE);
         SearchInvoker.doSearch(request);

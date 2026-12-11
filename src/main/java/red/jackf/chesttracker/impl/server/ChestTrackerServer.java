@@ -13,6 +13,8 @@ import net.minecraft.server.permissions.Permissions;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import red.jackf.chesttracker.impl.network.NearbyContainersPayload;
+import red.jackf.chesttracker.impl.network.RemoteTakePayload;
+import red.jackf.chesttracker.impl.network.RemoteTakeResultPayload;
 import red.jackf.chesttracker.impl.network.RequestNearbyContainersPayload;
 import red.jackf.chesttracker.impl.network.ServerLimitsPayload;
 
@@ -40,6 +42,8 @@ public class ChestTrackerServer implements ModInitializer {
         PayloadTypeRegistry.playS2C().register(ServerLimitsPayload.TYPE, ServerLimitsPayload.STREAM_CODEC);
         PayloadTypeRegistry.playS2C().register(NearbyContainersPayload.TYPE, NearbyContainersPayload.STREAM_CODEC);
         PayloadTypeRegistry.playC2S().register(RequestNearbyContainersPayload.TYPE, RequestNearbyContainersPayload.STREAM_CODEC);
+        PayloadTypeRegistry.playS2C().register(RemoteTakeResultPayload.TYPE, RemoteTakeResultPayload.STREAM_CODEC);
+        PayloadTypeRegistry.playC2S().register(RemoteTakePayload.TYPE, RemoteTakePayload.STREAM_CODEC);
 
         if (FabricLoader.getInstance().getEnvironmentType() != EnvType.SERVER) return;
 
@@ -84,7 +88,14 @@ public class ChestTrackerServer implements ModInitializer {
             });
         });
 
-        ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> LAST_SCAN.remove(handler.player.getUUID()));
+        // experimental remote take; RemoteTakeHandler validates config, permission, range and cooldown
+        ServerPlayNetworking.registerGlobalReceiver(RemoteTakePayload.TYPE, (payload, context) ->
+                context.server().execute(() -> RemoteTakeHandler.handle(context.player(), payload)));
+
+        ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
+            LAST_SCAN.remove(handler.player.getUUID());
+            RemoteTakeHandler.forget(handler.player.getUUID());
+        });
 
         // pick up config changes made before /reload
         ServerLifecycleEvents.END_DATA_PACK_RELOAD.register((server, resourceManager, success) -> {
@@ -95,7 +106,7 @@ public class ChestTrackerServer implements ModInitializer {
     }
 
     /** Map the old numeric permission level to the 1.21.11 permission set. */
-    private static boolean hasPermissionLevel(ServerPlayer player, int level) {
+    static boolean hasPermissionLevel(ServerPlayer player, int level) {
         return switch (level) {
             case 1 -> player.permissions().hasPermission(Permissions.COMMANDS_MODERATOR);
             case 2 -> player.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER);

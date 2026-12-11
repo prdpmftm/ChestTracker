@@ -47,6 +47,32 @@ public final class ServerLimitsConfig {
     /** Minimum time between two scans for the same player, in milliseconds. */
     public int nearbyContainerScanCooldownMs = 500;
 
+    /**
+     * Experimental: allow clients to take an item from the closest container around them.
+     * Off by default; only enable it where remote access is acceptable.
+     */
+    public boolean remoteTakeEnabled = true;
+    /** Max distance in blocks for a remote take; 0 = follow the resolved search radius. */
+    public int remoteTakeMaxRangeBlocks = 0;
+    /** 0 = every player; greater than 0 = only players with at least that permission level. */
+    public int remoteTakePermissionLevel = 0;
+    /** Minimum time between two remote takes by the same player, in milliseconds. */
+    public int remoteTakeCooldownMs = 400;
+    /**
+     * Block ids that are never used as a remote-take target. Hoppers are excluded by default;
+     * add e.g. "minecraft:dropper" or "minecraft:blast_furnace" to restrict more blocks.
+     * An empty list allows every container the server can see.
+     */
+    public java.util.List<String> remoteTakeBlockedBlocks = new java.util.ArrayList<>(java.util.List.of("minecraft:hopper"));
+
+    /**
+     * Per-block permission levels for remote take, e.g.
+     * `{"minecraft:chest": 0, "minecraft:shulker_box": 2, "minecraft:ender_chest": 4}`.
+     * Blocks not listed fall back to {@link #remoteTakePermissionLevel}. Values here can only make
+     * a block stricter than the global level, never looser.
+     */
+    public java.util.Map<String, Integer> remoteTakeBlockPermissions = new java.util.HashMap<>();
+
 
     public static ServerLimitsConfig get() {
         return current;

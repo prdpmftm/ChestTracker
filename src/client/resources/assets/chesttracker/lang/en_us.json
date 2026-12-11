@@ -196,5 +196,12 @@
   "chesttracker.config.searchables.required": "Requires Searchables.",
   "chesttracker.config.searchables.notInstalled": "Searchables not loaded.",
   "chesttracker.server.limit": "Server limit: searches capped at %s blocks (%s chunks)",
-  "chesttracker.server.limit.tooltip": "Capped by the server: %s blocks (%s chunks)"
+  "chesttracker.server.limit.tooltip": "Capped by the server: %s blocks (%s chunks)",
+  "chesttracker.remote_take.success": "Took %s item(s) from a nearby container",
+  "chesttracker.remote_take.fail.disabled": "Remote take is disabled on this server",
+  "chesttracker.remote_take.fail.permission": "You do not have permission to take items remotely",
+  "chesttracker.remote_take.fail.cooldown": "Too fast, try again in a moment",
+  "chesttracker.remote_take.fail.missing": "No nearby container holds that item",
+  "chesttracker.remote_take.fail.full": "Your inventory is full",
+  "chesttracker.remote_take.fail.unknown": "Remote take failed"
 }

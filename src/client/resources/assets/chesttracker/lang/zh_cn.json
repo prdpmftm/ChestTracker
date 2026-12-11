@@ -192,5 +192,12 @@
   "chesttracker.config.searchables.required": "需要搜索对象",
   "chesttracker.config.searchables.notInstalled": "未加载搜索对象",
   "chesttracker.server.limit": "服务器限制：搜索半径上限 %s 格（%s 区块）",
-  "chesttracker.server.limit.tooltip": "受服务器限制：%s 格（%s 区块）"
+  "chesttracker.server.limit.tooltip": "受服务器限制：%s 格（%s 区块）",
+  "chesttracker.remote_take.success": "从附近容器取出了 %s 个物品",
+  "chesttracker.remote_take.fail.disabled": "此服务器未开启远程取物",
+  "chesttracker.remote_take.fail.permission": "你没有远程取物的权限",
+  "chesttracker.remote_take.fail.cooldown": "操作太快，请稍后再试",
+  "chesttracker.remote_take.fail.missing": "附近容器里没有这个物品",
+  "chesttracker.remote_take.fail.full": "背包已满",
+  "chesttracker.remote_take.fail.unknown": "远程取物失败"
 }
