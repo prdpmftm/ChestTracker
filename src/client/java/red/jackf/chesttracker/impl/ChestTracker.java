@@ -100,9 +100,9 @@ public class ChestTracker implements ClientModInitializer {
         }));
         ClientPlayNetworking.registerGlobalReceiver(NearbyContainersPayload.TYPE, (payload, context) ->
                 context.client().execute(() -> {
-                    NearbyContainers.accept(payload);
-                    // redraw the open screen so freshly synced containers show up immediately
-                    if (context.client().screen instanceof ChestTrackerScreen screen) screen.refreshFromNearby();
+                    // only redraw once the last batch arrives
+                    if (NearbyContainers.accept(payload) && context.client().screen instanceof ChestTrackerScreen screen)
+                        screen.refreshFromNearby();
                 }));
 
         ClientPlayNetworking.registerGlobalReceiver(RemoteTakeResultPayload.TYPE, (payload, context) ->

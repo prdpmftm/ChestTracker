@@ -1,5 +1,6 @@
 package red.jackf.chesttracker.impl.server;
 
+import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.item.ItemStack;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
@@ -18,11 +19,13 @@ import java.util.Optional;
  */
 public final class NearbyContainers {
     private static final long CACHE_MS = 5000;
-    private static final int MAX_CONTAINERS = 256;
-    private static final int MAX_ITEMS = 2048;
+    private static final int MAX_CONTAINERS = 4096;
+    private static final int MAX_ITEMS = 32768;
     private static final long REQUEST_INTERVAL_MS = 1500;
 
     private static volatile Map<BlockPos, List<ItemStack>> containers = Map.of();
+    private static Map<BlockPos, List<ItemStack>> staging = new HashMap<>();
+    private static int stagingItems;
     private static long lastResponse;
     private static long lastRequest;
 
@@ -54,16 +57,26 @@ public final class NearbyContainers {
             ClientPlayNetworking.send(new RequestNearbyContainersPayload());
     }
 
-    public static void accept(NearbyContainersPayload payload) {
-        Map<BlockPos, List<ItemStack>> map = new HashMap<>();
-        int items = 0;
-        for (var entry : payload.containers()) {
-            if (map.size() >= MAX_CONTAINERS || items >= MAX_ITEMS) break;
-            map.put(entry.pos(), entry.items());
-            items += entry.items().size();
+    public static boolean accept(NearbyContainersPayload payload) {
+        if (payload.batchIndex() == 0) {
+            staging = new HashMap<>();
+            stagingItems = 0;
         }
-        containers = map;
-        lastResponse = System.currentTimeMillis();
+        for (var entry : payload.containers()) {
+            if (staging.size() >= MAX_CONTAINERS || stagingItems >= MAX_ITEMS) break;
+            staging.put(entry.pos(), entry.items());
+            stagingItems += entry.items().size();
+        }
+        boolean complete = payload.batchIndex() + 1 >= payload.batchTotal();
+        if (complete) {
+            containers = staging;
+            lastResponse = System.currentTimeMillis();
+            org.apache.logging.log4j.LogManager.getLogger("chesttracker/client")
+                    .info("Nearby sync received: {} containers, {} items", containers.size(), stagingItems);
+            staging = new HashMap<>();
+            stagingItems = 0;
+        }
+        return complete;
     }
 
     public static Optional<List<ItemStack>> get(BlockPos pos) {
@@ -74,6 +87,20 @@ public final class NearbyContainers {
     /** Immutable snapshot of the containers the server reported. */
     public static Map<BlockPos, List<ItemStack>> entries() {
         return containers;
+    }
+
+    /** Items in the synced containers within {@code maxRange} blocks of the player. */
+    public static List<ItemStack> itemsWithin(int maxRange) {
+        List<ItemStack> out = new ArrayList<>();
+        var player = Minecraft.getInstance().player;
+        if (player == null) return out;
+        double rangeSq = maxRange >= Integer.MAX_VALUE / 2 ? Double.MAX_VALUE : (double) maxRange * maxRange;
+        var origin = player.position();
+        for (var entry : containers.entrySet()) {
+            if (entry.getKey().distToCenterSqr(origin) > rangeSq) continue;
+            out.addAll(entry.getValue());
+        }
+        return out;
     }
 
     /** Items of containers the memory bank does not know about yet (never opened). */

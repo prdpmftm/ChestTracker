@@ -14,19 +14,31 @@ import java.util.List;
 /**
  * Server to client: contents of the containers around the player, gathered server side.
  *
- * <p>Lets clients show container contents they never opened, without trusting the client:
- * the server decides what it is allowed to see.</p>
+ * <p>Large areas are sent in several batches so a warehouse never exceeds the packet size limit:
+ * the client collects batches until {@code batchIndex == batchTotal - 1}.</p>
  */
-public record NearbyContainersPayload(List<ContainerEntry> containers) implements CustomPacketPayload {
+public record NearbyContainersPayload(List<ContainerEntry> containers, int batchIndex, int batchTotal)
+        implements CustomPacketPayload {
     public static final Type<NearbyContainersPayload> TYPE =
             new Type<>(Identifier.fromNamespaceAndPath("chesttracker", "nearby_containers"));
 
+    /** Containers per batch; keeps a single packet well below the network limit. */
+    public static final int BATCH_SIZE = 128;
+
     public static final StreamCodec<RegistryFriendlyByteBuf, NearbyContainersPayload> STREAM_CODEC =
             StreamCodec.composite(
-                    ContainerEntry.STREAM_CODEC.apply(ByteBufCodecs.list(256)),
+                    ContainerEntry.STREAM_CODEC.apply(ByteBufCodecs.list(BATCH_SIZE)),
                     NearbyContainersPayload::containers,
+                    ByteBufCodecs.VAR_INT,
+                    NearbyContainersPayload::batchIndex,
+                    ByteBufCodecs.VAR_INT,
+                    NearbyContainersPayload::batchTotal,
                     NearbyContainersPayload::new
             );
+
+    public static NearbyContainersPayload single(List<ContainerEntry> containers) {
+        return new NearbyContainersPayload(containers, 0, 1);
+    }
 
     @Override
     public @NotNull Type<? extends CustomPacketPayload> type() {
@@ -37,7 +49,7 @@ public record NearbyContainersPayload(List<ContainerEntry> containers) implement
         public static final StreamCodec<RegistryFriendlyByteBuf, ContainerEntry> STREAM_CODEC =
                 StreamCodec.composite(
                         BlockPos.STREAM_CODEC, ContainerEntry::pos,
-                        ItemStack.STREAM_CODEC.apply(ByteBufCodecs.list(64)), ContainerEntry::items,
+                        ItemStack.STREAM_CODEC.apply(ByteBufCodecs.list(512)), ContainerEntry::items,
                         ContainerEntry::new
                 );
     }

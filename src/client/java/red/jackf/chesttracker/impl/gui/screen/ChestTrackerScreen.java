@@ -308,18 +308,24 @@ public class ChestTrackerScreen extends Screen {
         MemoryBankAccessImpl.INSTANCE.getLoadedInternal().ifPresent(bank -> {
             int maxRange = ClientServerLimits.capItemListRange(bank.getMetadata().getSearchSettings().itemListRange);
 
-            CountingPredicate predicate = getItemListFilter(maxRange);
+            // synced containers are fresher than the memory bank, so they replace it in the list
+            var synced = NearbyContainers.entries();
+            CountingPredicate predicate = getItemListFilter(maxRange)
+                    .and((pos, memory) -> !synced.containsKey(pos));
 
             var counted = bank.getCounts(currentMemoryKey, predicate, bank.getMetadata().getSearchSettings().stackMergeMode, bank.getMetadata().getSearchSettings().unpackNested)
                     .stream()
                     .sorted(itemSort.sort)
                     .toList();
 
-            var extras = NearbyContainers.itemsNotRecorded(bank, Minecraft.getInstance().level);
+            var extras = NearbyContainers.itemsWithin(maxRange);
             this.items = extras.isEmpty() ? counted
                     : mergeStacks(counted, extras).stream().sorted(itemSort.sort).toList();
 
             filter(this.search.getValue());
+            red.jackf.chesttracker.impl.ChestTracker.LOGGER.info(
+                    "Item list: counted={} extras={} synced={} types={}",
+                    counted.size(), extras.size(), synced.size(), this.items.size());
         });
     }
 

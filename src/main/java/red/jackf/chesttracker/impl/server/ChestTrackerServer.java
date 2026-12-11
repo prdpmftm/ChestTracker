@@ -3,6 +3,7 @@ package red.jackf.chesttracker.impl.server;
 import net.fabricmc.api.EnvType;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
@@ -18,6 +19,7 @@ import red.jackf.chesttracker.impl.network.RemoteTakeResultPayload;
 import red.jackf.chesttracker.impl.network.RequestNearbyContainersPayload;
 import red.jackf.chesttracker.impl.network.ServerLimitsPayload;
 
+import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -31,6 +33,8 @@ public class ChestTrackerServer implements ModInitializer {
 
     /** Last time an on-demand refresh was served, used to rate limit manual requests. */
     private static final Map<UUID, Long> LAST_SCAN = new ConcurrentHashMap<>();
+    /** Scans currently in progress, spread over server ticks. */
+    private static final Map<UUID, NearbyScanJob> JOBS = new java.util.HashMap<>();
     private static final long SCAN_COOLDOWN_MS = 500;
     /** Global budget so many players asking at once cannot flood the server with scans. */
     private static final long GLOBAL_SCAN_INTERVAL_MS = 50;
@@ -51,7 +55,8 @@ public class ChestTrackerServer implements ModInitializer {
 
         ServerLifecycleEvents.SERVER_STARTED.register(server -> {
             ServerLimitsConfig config = ServerLimitsConfig.get();
-            int chunks = config.resolveChunks(server);
+            // fixed six-chunk radius, independent of the view distance
+            int chunks = config.enabled ? 6 : 0;
             if (chunks <= 0) {
                 LOGGER.info("Chest Tracker limits disabled; clients keep their own ranges");
             } else {
@@ -61,6 +66,9 @@ public class ChestTrackerServer implements ModInitializer {
         });
 
         ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> sendLimits(handler.player));
+
+        // nearby scans are spread over ticks instead of running in one blocking pass
+        ServerTickEvents.END_SERVER_TICK.register(ChestTrackerServer::tickScans);
 
         // subscribing also serves as an immediate refresh request; periodic push keeps it live
         ServerPlayNetworking.registerGlobalReceiver(RequestNearbyContainersPayload.TYPE, (payload, context) -> {
@@ -94,6 +102,7 @@ public class ChestTrackerServer implements ModInitializer {
 
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
             LAST_SCAN.remove(handler.player.getUUID());
+            JOBS.remove(handler.player.getUUID());
             RemoteTakeHandler.forget(handler.player.getUUID());
         });
 
@@ -120,11 +129,43 @@ public class ChestTrackerServer implements ModInitializer {
         MinecraftServer server = player.level().getServer();
         if (server == null) return;
         if (!ServerPlayNetworking.canSend(player, NearbyContainersPayload.TYPE)) return;
+        // one running scan per player
+        if (JOBS.containsKey(player.getUUID())) return;
 
-        int chunks = ServerLimitsConfig.get().resolveChunks(server);
-        if (chunks <= 0) chunks = 4;
+        // fixed six-chunk circle around the player, independent of the server view distance
+        int chunks = 6;
 
-        ServerPlayNetworking.send(player, NearbyContainerScanner.scan(player, chunks * 16));
+        JOBS.put(player.getUUID(), new NearbyScanJob(player, chunks * 16));
+    }
+
+    /** Advance running scans a few chunks per tick so a warehouse does not freeze the server. */
+    private static void tickScans(MinecraftServer server) {
+        if (JOBS.isEmpty()) return;
+        var iterator = JOBS.entrySet().iterator();
+        while (iterator.hasNext()) {
+            var entry = iterator.next();
+            ServerPlayer player = server.getPlayerList().getPlayer(entry.getKey());
+            if (player == null || player.hasDisconnected()) {
+                iterator.remove();
+                continue;
+            }
+            NearbyScanJob job = entry.getValue();
+            if (job.tick()) {
+                sendBatches(player, job.results());
+                iterator.remove();
+            }
+        }
+    }
+
+    private static void sendBatches(ServerPlayer player, List<NearbyContainersPayload.ContainerEntry> scanned) {
+        int total = Math.max(1, (scanned.size() + NearbyContainersPayload.BATCH_SIZE - 1) / NearbyContainersPayload.BATCH_SIZE);
+        LOGGER.info("Nearby sync for {}: {} containers in {} batch(es)", player.getName().getString(), scanned.size(), total);
+        for (int i = 0; i < total; i++) {
+            int from = i * NearbyContainersPayload.BATCH_SIZE;
+            int to = Math.min(scanned.size(), from + NearbyContainersPayload.BATCH_SIZE);
+            ServerPlayNetworking.send(player, new NearbyContainersPayload(
+                    java.util.List.copyOf(scanned.subList(from, to)), i, total));
+        }
     }
 
 
@@ -138,9 +179,11 @@ public class ChestTrackerServer implements ModInitializer {
         if (server == null) return;
 
         // radius follows the server view-distance unless a fixed value is configured
-        int chunks = config.resolveChunks(server);
+        int chunks = config.enabled ? 6 : 0;
         if (chunks <= 0) return;
-        if (!ServerPlayNetworking.canSend(player, ServerLimitsPayload.TYPE)) return;
+        boolean canSend = ServerPlayNetworking.canSend(player, ServerLimitsPayload.TYPE);
+        LOGGER.info("Chest Tracker limits to {}: canSend={} chunks={}", player.getName().getString(), canSend, chunks);
+        if (!canSend) return;
 
         int blocks = chunks * 16;
         LOGGER.debug("Sending Chest Tracker limits to {}: {} blocks ({} chunks)", player.getName().getString(), blocks, chunks);

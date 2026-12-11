@@ -18,11 +18,11 @@ import java.util.List;
  * result is capped so a single request cannot produce a huge packet.
  */
 public final class NearbyContainerScanner {
-    private static final int MAX_CONTAINERS = 256;
+    private static final int MAX_CONTAINERS = 65536;
     /** Keep the packet comfortably below the network limit even in large storage rooms. */
-    private static final int MAX_ITEMS = 1024;
+    private static final int MAX_ITEMS = 524288;
     /** Matches the per-container limit of the item list codec in {@code NearbyContainersPayload}. */
-    private static final int MAX_ITEMS_PER_CONTAINER = 64;
+    private static final int MAX_ITEMS_PER_CONTAINER = 128;
 
     private NearbyContainerScanner() {
     }
@@ -68,6 +68,6 @@ public final class NearbyContainerScanner {
             }
         }
 
-        return new NearbyContainersPayload(entries);
+        return NearbyContainersPayload.single(entries);
     }
 }
