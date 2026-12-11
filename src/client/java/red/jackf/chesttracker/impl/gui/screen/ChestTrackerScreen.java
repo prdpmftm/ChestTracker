@@ -90,14 +90,14 @@ public class ChestTrackerScreen extends Screen {
         // every way of opening this screen asks for the containers around the player once
         NearbyContainers.requestIfStale(1000);
 
+        if (MemoryBankAccessImpl.INSTANCE.getLoadedInternal().isEmpty()) {
+            // Opening from the inventory button should land on the main screen, not the bank manager:
+            // fall back to the default memory bank and create it on first use.
+            MemoryBankAccessImpl.INSTANCE.loadOrCreate("default", "Default");
+        }
         MemoryBankImpl bank = MemoryBankAccessImpl.INSTANCE.getLoadedInternal().orElse(null);
         if (bank == null) {
-            if (!initializedOnce) {
-                initializedOnce = true;
-                Minecraft.getInstance().setScreen(new MemoryBankManagerScreen(parent, () -> new ChestTrackerScreen(this)));
-            } else {
-                this.onClose();
-            }
+            this.onClose();
             return;
         }
         initializedOnce = true;
