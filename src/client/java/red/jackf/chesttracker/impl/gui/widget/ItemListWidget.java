@@ -19,7 +19,7 @@ import net.minecraft.world.item.Items;
 import org.jetbrains.annotations.NotNull;
 import red.jackf.chesttracker.impl.config.ChestTrackerConfig;
 import red.jackf.chesttracker.impl.gui.GuiConstants;
-import red.jackf.chesttracker.impl.server.RemoteTake;
+import red.jackf.chesttracker.impl.gui.screen.TakeAmountScreen;
 import red.jackf.chesttracker.impl.util.GuiUtil;
 import red.jackf.chesttracker.impl.util.Strings;
 import red.jackf.whereisit.api.SearchRequest;
@@ -97,8 +97,8 @@ public class ItemListWidget extends AbstractWidget {
         int index = (y * gridWidth) + x;
         if (index >= items.size()) return;
         if (event.button() == 1) {
-            // right click: ask the server to take this item out of the closest container
-            RemoteTake.request(items.get(index));
+            // right click: pick an amount, then ask the server for it
+            Minecraft.getInstance().setScreen(new TakeAmountScreen(items.get(index)));
             return;
         }
         var request = new SearchRequest();

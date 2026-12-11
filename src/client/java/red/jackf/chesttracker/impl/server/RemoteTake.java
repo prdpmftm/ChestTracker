@@ -15,12 +15,14 @@ public final class RemoteTake {
     private RemoteTake() {
     }
 
+    /** Sends a request for {@code stack.getCount()} items (clamped to one stack). */
     public static void request(ItemStack stack) {
         if (stack == null || stack.isEmpty()) return;
         if (!ClientPlayNetworking.canSend(RemoteTakePayload.TYPE)) return;
+        int count = Math.max(1, Math.min(stack.getCount(), 64));
         long now = System.currentTimeMillis();
         if (now - lastRequest < MIN_INTERVAL_MS) return;
         lastRequest = now;
-        ClientPlayNetworking.send(new RemoteTakePayload(stack.copyWithCount(Math.min(stack.getCount(), 64))));
+        ClientPlayNetworking.send(new RemoteTakePayload(stack.copyWithCount(count)));
     }
 }

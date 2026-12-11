@@ -11,11 +11,15 @@ import net.minecraft.world.level.ChunkPos;
 import red.jackf.chesttracker.impl.network.NearbyContainersPayload;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 
 /**
  * Server side scan of the containers around a player. Only loaded chunks are read, and the
  * result is capped so a single request cannot produce a huge packet.
+ *
+ * <p>Candidates are sorted by distance before applying the caps, so a storage room does not get
+ * cut off on one side just because the chunk iteration happened to start there.</p>
  */
 public final class NearbyContainerScanner {
     private static final int MAX_CONTAINERS = 256;
@@ -23,6 +27,8 @@ public final class NearbyContainerScanner {
     private static final int MAX_ITEMS = 1024;
     /** Matches the per-container limit of the item list codec in {@code NearbyContainersPayload}. */
     private static final int MAX_ITEMS_PER_CONTAINER = 64;
+    /** Upper bound on candidates kept in memory before sorting. */
+    private static final int MAX_CANDIDATES = 2048;
 
     private NearbyContainerScanner() {
     }
@@ -34,8 +40,7 @@ public final class NearbyContainerScanner {
         int chunkRadius = (radiusBlocks >> 4) + 1;
         ChunkPos centerChunk = new ChunkPos(center);
 
-        List<NearbyContainersPayload.ContainerEntry> entries = new ArrayList<>();
-        int itemCount = 0;
+        List<Candidate> candidates = new ArrayList<>();
 
         outer:
         for (int dx = -chunkRadius; dx <= chunkRadius; dx++) {
@@ -47,7 +52,8 @@ public final class NearbyContainerScanner {
                     if (!(blockEntity instanceof Container container)) continue;
 
                     BlockPos pos = blockEntity.getBlockPos();
-                    if (pos.distSqr(center) > radiusSq) continue;
+                    double dist = pos.distSqr(center);
+                    if (dist > radiusSq) continue;
 
                     List<ItemStack> items = new ArrayList<>();
                     for (int i = 0; i < container.getContainerSize(); i++) {
@@ -59,15 +65,28 @@ public final class NearbyContainerScanner {
                     // modded containers can have more slots than the payload codec allows
                     if (items.size() > MAX_ITEMS_PER_CONTAINER)
                         items = new ArrayList<>(items.subList(0, MAX_ITEMS_PER_CONTAINER));
-                    if (itemCount + items.size() > MAX_ITEMS) break outer;
 
-                    entries.add(new NearbyContainersPayload.ContainerEntry(pos.immutable(), items));
-                    itemCount += items.size();
-                    if (entries.size() >= MAX_CONTAINERS) break outer;
+                    candidates.add(new Candidate(pos.immutable(), items, dist));
+                    if (candidates.size() >= MAX_CANDIDATES) break outer;
                 }
             }
         }
 
+        // closest first, so the caps below never drop the containers right next to the player
+        candidates.sort(Comparator.comparingDouble(Candidate::distance));
+
+        List<NearbyContainersPayload.ContainerEntry> entries = new ArrayList<>();
+        int itemCount = 0;
+        for (Candidate candidate : candidates) {
+            if (entries.size() >= MAX_CONTAINERS) break;
+            if (itemCount + candidate.items.size() > MAX_ITEMS) break;
+            entries.add(new NearbyContainersPayload.ContainerEntry(candidate.pos, candidate.items));
+            itemCount += candidate.items.size();
+        }
+
         return new NearbyContainersPayload(entries);
+    }
+
+    private record Candidate(BlockPos pos, List<ItemStack> items, double distance) {
     }
 }

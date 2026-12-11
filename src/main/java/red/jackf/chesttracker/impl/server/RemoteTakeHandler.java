@@ -152,6 +152,9 @@ public final class RemoteTakeHandler {
         int toTake = Math.min(wanted.getCount(), MAX_PER_REQUEST);
         int moved = 0;
         for (int i = 0; i < container.getContainerSize() && moved < toTake; i++) {
+            // another player may have emptied or broken the container since the scan; the whole
+            // request runs on the server thread, so this check plus removeItem stays atomic
+            if (!container.stillValid(player)) break;
             ItemStack slot = container.getItem(i);
             if (slot == null || slot.isEmpty()) continue;
             if (!ItemStack.isSameItemSameComponents(slot, wanted)) continue;
