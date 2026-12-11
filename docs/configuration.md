@@ -25,7 +25,7 @@
 | 字段 | 默认 | 说明 |
 | --- | --- | --- |
 | enabled | true | 总开关，关闭后不下发任何限额 |
-| maxRangeChunks | 0 | 0 = 跟随服务器视距；>0 = 固定区块数 |
+| maxRangeChunks | 0 | 保留字段；当前版本固定六区块 |
 | enforceItemListRange | false | 是否限制 GUI 物品列表范围 |
 | enforceSearchRange | true | 是否限制世界内高亮与名称渲染 |
 | nearbyContainerSyncEnabled | true | 是否允许客户端请求附近容器内容 |
