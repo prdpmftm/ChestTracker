@@ -17,6 +17,9 @@
 - **JEI**: the first empty search warms the nearby cache, so the next lookup has results.
 - **Litematica**: the material-list search button is translated instead of a hardcoded "Search".
 
+- **Opening the screen no longer detours to the memory bank manager**: when no memory bank is
+  loaded, the inventory button and the grave key go straight to the search screen using a default bank.
+
 ### English — from 2.9.2
 - Synced containers now respect the player's search range as well as the server limit.
 - In-world names are capped by the same radius.
@@ -34,6 +37,8 @@
 - **Jade**：容器预览会标出来源（已记录 / 附近同步）。
 - **JEI**：第一次搜索为空时会预热附近容器缓存，下次查询就有结果。
 - **投影（Litematica）**：材料列表的搜索按钮使用翻译文本，不再硬编码英文。
+
+- **打开界面不再先跳到记忆库管理器**：没有加载记忆库时，背包按钮和反引号键会直接用默认记忆库进入搜索界面。
 
 ### 中文 — 包含 2.9.2 的修复
 - 附近同步的容器会遵守玩家的搜索范围和服务端限额中较小的那个。
