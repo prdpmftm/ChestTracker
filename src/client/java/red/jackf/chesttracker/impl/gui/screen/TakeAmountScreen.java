@@ -29,7 +29,7 @@ public class TakeAmountScreen extends Screen {
     public TakeAmountScreen(ItemStack stack) {
         super(TITLE);
         this.stack = stack.copy();
-        this.max = Math.max(1, Math.min(stack.getCount(), 64));
+        this.max = Math.max(1, stack.getCount());
         this.amount = this.max;
     }
 
@@ -63,6 +63,7 @@ public class TakeAmountScreen extends Screen {
     }
 
     /** Update the amount, optionally reflecting it in the field the user is typing in. */
+    // the slider steps by one; for large stacks the number field is the precise way to type a value
     private void setAmount(int value, boolean fromField) {
         this.amount = Math.max(1, Math.min(value, this.max));
         if (!fromField && this.amountBox != null) {

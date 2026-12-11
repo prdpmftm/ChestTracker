@@ -30,7 +30,7 @@ public final class RemoteTakeHandler {
     private static final Logger LOGGER = LogManager.getLogger("chesttracker/server");
     private static final Map<UUID, Long> LAST_TAKE = new ConcurrentHashMap<>();
     /** Never move more than a full stack per request. */
-    private static final int MAX_PER_REQUEST = 64;
+    private static final int MAX_PER_REQUEST = 4096;
 
     private RemoteTakeHandler() {
     }
