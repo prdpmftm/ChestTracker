@@ -5,6 +5,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.tags.ItemTags;
 import net.minecraft.world.Container;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.entity.BlockEntity;
@@ -139,10 +140,20 @@ public final class RemoteTakeHandler {
         return ChestTrackerServer.hasPermissionLevel(player, required);
     }
 
+    /**
+     * Whether a container slot satisfies the request. Exact component matching is preferred; shulker
+     * boxes fall back to the item itself so a box with contents can still be taken when the list
+     * shows a plain box.
+     */
+    private static boolean matches(ItemStack slot, ItemStack wanted) {
+        if (ItemStack.isSameItemSameComponents(slot, wanted)) return true;
+        return slot.is(ItemTags.SHULKER_BOXES) && wanted.is(ItemTags.SHULKER_BOXES) && slot.getItem() == wanted.getItem();
+    }
+
     private static boolean contains(Container container, ItemStack wanted) {
         for (int i = 0; i < container.getContainerSize(); i++) {
             ItemStack stack = container.getItem(i);
-            if (stack != null && !stack.isEmpty() && ItemStack.isSameItemSameComponents(stack, wanted)) return true;
+            if (stack != null && !stack.isEmpty() && matches(stack, wanted)) return true;
         }
         return false;
     }
@@ -157,7 +168,7 @@ public final class RemoteTakeHandler {
             if (!container.stillValid(player)) break;
             ItemStack slot = container.getItem(i);
             if (slot == null || slot.isEmpty()) continue;
-            if (!ItemStack.isSameItemSameComponents(slot, wanted)) continue;
+            if (!matches(slot, wanted)) continue;
 
             int take = Math.min(slot.getCount(), toTake - moved);
             ItemStack moving = slot.copyWithCount(take);
