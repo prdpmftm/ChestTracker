@@ -68,13 +68,19 @@ public final class RemoteTakeHandler {
                 : (chunks > 0 ? chunks * 16 : 64);
         if (range <= 0) range = 64;
 
-        Container found = findClosestContainer(player, wanted, range, config);
+        // exact component match first so a shulker box with different contents never wins
+        Container found = findClosestContainer(player, wanted, range, config, false);
+        boolean shulkerFallback = false;
+        if (found == null) {
+            found = findClosestContainer(player, wanted, range, config, true);
+            shulkerFallback = found != null;
+        }
         if (found == null) {
             reply(player, false, 0, "missing");
             return;
         }
 
-        int moved = moveOut(player, found, wanted);
+        int moved = moveOut(player, found, wanted, shulkerFallback);
         if (moved > 0) {
             LOGGER.info("Remote take: {} moved {}x {} (range {})", player.getName().getString(),
                     moved, wanted.getHoverName().getString(), range);
@@ -87,7 +93,8 @@ public final class RemoteTakeHandler {
     }
 
     /** Closest loaded container, within {@code range} blocks, that still holds the requested item. */
-    private static Container findClosestContainer(ServerPlayer player, ItemStack wanted, int range, ServerLimitsConfig config) {
+    private static Container findClosestContainer(ServerPlayer player, ItemStack wanted, int range,
+                                                  ServerLimitsConfig config, boolean allowShulkerFallback) {
         ServerLevel level = player.level();
         BlockPos center = player.blockPosition();
         double rangeSq = (double) range * range;
@@ -114,7 +121,7 @@ public final class RemoteTakeHandler {
                     double dist = pos.distSqr(center);
                     if (dist > rangeSq || dist >= bestDist) continue;
                     if (!container.stillValid(player)) continue;
-                    if (!contains(container, wanted)) continue;
+                    if (!contains(container, wanted, allowShulkerFallback)) continue;
                     best = container;
                     bestDist = dist;
                 }
@@ -145,21 +152,22 @@ public final class RemoteTakeHandler {
      * boxes fall back to the item itself so a box with contents can still be taken when the list
      * shows a plain box.
      */
-    private static boolean matches(ItemStack slot, ItemStack wanted) {
+    private static boolean matches(ItemStack slot, ItemStack wanted, boolean allowShulkerFallback) {
         if (ItemStack.isSameItemSameComponents(slot, wanted)) return true;
+        if (!allowShulkerFallback) return false;
         return slot.is(ItemTags.SHULKER_BOXES) && wanted.is(ItemTags.SHULKER_BOXES) && slot.getItem() == wanted.getItem();
     }
 
-    private static boolean contains(Container container, ItemStack wanted) {
+    private static boolean contains(Container container, ItemStack wanted, boolean allowShulkerFallback) {
         for (int i = 0; i < container.getContainerSize(); i++) {
             ItemStack stack = container.getItem(i);
-            if (stack != null && !stack.isEmpty() && matches(stack, wanted)) return true;
+            if (stack != null && !stack.isEmpty() && matches(stack, wanted, allowShulkerFallback)) return true;
         }
         return false;
     }
 
     /** Move up to a stack out of the container and into the player inventory (or drop the rest). */
-    private static int moveOut(ServerPlayer player, Container container, ItemStack wanted) {
+    private static int moveOut(ServerPlayer player, Container container, ItemStack wanted, boolean allowShulkerFallback) {
         int toTake = Math.min(wanted.getCount(), MAX_PER_REQUEST);
         int moved = 0;
         for (int i = 0; i < container.getContainerSize() && moved < toTake; i++) {
@@ -168,7 +176,7 @@ public final class RemoteTakeHandler {
             if (!container.stillValid(player)) break;
             ItemStack slot = container.getItem(i);
             if (slot == null || slot.isEmpty()) continue;
-            if (!matches(slot, wanted)) continue;
+            if (!matches(slot, wanted, allowShulkerFallback)) continue;
 
             int take = Math.min(slot.getCount(), toTake - moved);
             ItemStack moving = slot.copyWithCount(take);
