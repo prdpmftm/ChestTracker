@@ -178,6 +178,13 @@ public class ChestTracker implements ClientModInitializer {
             if (client.screen == null && client.level != null)
                 while (SEARCH_POINTED.consumeClick())
                     searchPointedBlock(client);
+
+            // keep nearby container data warm while looking at a block, so Jade can show it immediately
+            if (client.screen == null && client.level != null
+                    && client.hitResult instanceof BlockHitResult hit
+                    && hit.getType() == HitResult.Type.BLOCK) {
+                NearbyContainers.requestIfNeeded();
+            }
         });
 
         ClientTickEvents.START_WORLD_TICK.register(ignored -> MemoryBankAccessImpl.INSTANCE.getLoadedInternal().ifPresent(bank -> {
