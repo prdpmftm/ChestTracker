@@ -86,6 +86,13 @@ public class ChestTrackerScreen extends Screen {
     }
 
     @Override
+    public void tick() {
+        super.tick();
+        // keep the synced container data fresh while the screen stays open
+        NearbyContainers.requestIfNeeded();
+    }
+
+    @Override
     protected void init() {
         // every way of opening this screen asks for the containers around the player once
         NearbyContainers.requestIfStale(1000);
