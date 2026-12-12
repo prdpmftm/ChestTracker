@@ -42,6 +42,9 @@
     ],
     "jade": [
       "red.jackf.chesttracker.impl.compat.mods.jade.ChestTrackerJadePlugin"
+    ],
+    "jei_mod_plugin": [
+      "red.jackf.chesttracker.impl.compat.mods.jei.ChestTrackerJeiPlugin"
     ]
   },
   "mixins": [

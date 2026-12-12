@@ -232,6 +232,9 @@ dependencies {
     // Jade
     modCompileOnly("maven.modrinth:jade:${properties["jade_version"]}")
 
+    // JEI (bookmark search)
+    modCompileOnly("maven.modrinth:jei:${properties["jei_version"]}")
+
     modLocalRuntime("maven.modrinth:jade:${properties["jade_version"]}")
 
     // Litematica
