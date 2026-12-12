@@ -206,5 +206,6 @@
   "chesttracker.remote_take.fail.unknown": "Remote take failed",
   "chesttracker.jade.recorded": "Recorded in memory bank",
   "chesttracker.jade.nearby": "Nearby (synced from server)",
-  "chesttracker.litematica.search": "Search"
+  "chesttracker.litematica.search": "Search",
+  "key.chesttracker.search_pointed": "Search pointed container"
 }

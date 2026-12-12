@@ -202,5 +202,6 @@
   "chesttracker.remote_take.fail.unknown": "远程取物失败",
   "chesttracker.jade.recorded": "已记录",
   "chesttracker.jade.nearby": "附近（服务器同步）",
-  "chesttracker.litematica.search": "搜索"
+  "chesttracker.litematica.search": "搜索",
+  "key.chesttracker.search_pointed": "搜索指向的容器"
 }

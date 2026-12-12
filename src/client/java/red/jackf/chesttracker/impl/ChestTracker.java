@@ -17,6 +17,13 @@ import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
+import red.jackf.whereisit.api.SearchRequest;
+import red.jackf.whereisit.api.criteria.builtin.AnyOfCriterion;
+import red.jackf.whereisit.client.api.events.SearchInvoker;
+import red.jackf.whereisit.client.api.events.SearchRequestPopulator;
+import java.util.List;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import org.apache.logging.log4j.LogManager;
@@ -74,6 +81,10 @@ public class ChestTracker implements ClientModInitializer {
     public static final KeyMapping OPEN_GUI = KeyBindingHelper.registerKeyBinding(
             new KeyMapping("key.chesttracker.open_gui", InputConstants.Type.KEYSYM, InputConstants.KEY_GRAVE, CHESTTRACKER_CATEGORY)
     );
+    /** Search the contents of the block the player is looking at. */
+    public static final KeyMapping SEARCH_POINTED = KeyBindingHelper.registerKeyBinding(
+            new KeyMapping("key.chesttracker.search_pointed", InputConstants.Type.KEYSYM, InputConstants.KEY_H, CHESTTRACKER_CATEGORY)
+    );
 
     public static void openInGame(Minecraft client, @Nullable Screen parent) {
         // ask the server for the contents of the containers around us when the screen opens
@@ -83,6 +94,37 @@ public class ChestTracker implements ClientModInitializer {
 
     public static void skipProviderForNextGuiClose() {
         shouldSkipProviderForNextGuiClose = true;
+    }
+
+    /** Search for the items inside the container the player is looking at. */
+    private static void searchPointedBlock(Minecraft client) {
+        if (client.level == null) return;
+        if (!(client.hitResult instanceof BlockHitResult hit) || hit.getType() != HitResult.Type.BLOCK) return;
+
+        net.minecraft.core.BlockPos pos = hit.getBlockPos();
+        List<net.minecraft.world.item.ItemStack> items = new java.util.ArrayList<>();
+
+        var bank = MemoryBankAccessImpl.INSTANCE.getLoadedInternal().orElse(null);
+        if (bank != null) bank.getMemory(client.level, pos).ifPresent(memory -> items.addAll(memory.items()));
+
+        if (items.isEmpty() && client.level.getBlockEntity(pos) instanceof net.minecraft.world.Container container) {
+            for (int i = 0; i < container.getContainerSize(); i++) {
+                var stack = container.getItem(i);
+                if (stack != null && !stack.isEmpty()) items.add(stack);
+            }
+        }
+
+        if (items.isEmpty()) NearbyContainers.get(pos).ifPresent(items::addAll);
+        if (items.isEmpty()) return;
+
+        SearchRequest request = new SearchRequest();
+        AnyOfCriterion any = new AnyOfCriterion();
+        for (var stack : items) {
+            SearchRequestPopulator.addItemStack(any, stack, SearchRequestPopulator.Context.INVENTORY_PRECISE);
+        }
+        if (!any.valid()) return;
+        request.accept(any.compact());
+        SearchInvoker.doSearch(request);
     }
 
     @Override
@@ -132,6 +174,10 @@ public class ChestTracker implements ClientModInitializer {
             if (client.screen == null && client.getOverlay() == null)
                 while (OPEN_GUI.consumeClick())
                     openInGame(client, null);
+
+            if (client.screen == null && client.level != null)
+                while (SEARCH_POINTED.consumeClick())
+                    searchPointedBlock(client);
         });
 
         ClientTickEvents.START_WORLD_TICK.register(ignored -> MemoryBankAccessImpl.INSTANCE.getLoadedInternal().ifPresent(bank -> {
