@@ -62,11 +62,8 @@ public final class RemoteTakeHandler {
 
         MinecraftServer server = player.level().getServer();
         if (server == null) return;
-        int chunks = config.resolveChunks(server);
-        int range = config.remoteTakeMaxRangeBlocks > 0
-                ? config.remoteTakeMaxRangeBlocks
-                : (chunks > 0 ? chunks * 16 : 64);
-        if (range <= 0) range = 64;
+        // same six-chunk radius as search and nearby sync
+        int range = config.remoteTakeMaxRangeBlocks > 0 ? config.remoteTakeMaxRangeBlocks : 6 * 16;
 
         // exact component match first so a shulker box with different contents never wins
         Container found = findClosestContainer(player, wanted, range, config, false);
