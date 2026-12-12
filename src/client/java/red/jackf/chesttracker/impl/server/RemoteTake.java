@@ -19,7 +19,7 @@ public final class RemoteTake {
     public static void request(ItemStack stack) {
         if (stack == null || stack.isEmpty()) return;
         if (!ClientPlayNetworking.canSend(RemoteTakePayload.TYPE)) return;
-        int count = Math.max(1, Math.min(stack.getCount(), 4096));
+        int count = Math.max(1, Math.min(stack.getCount(), 65536));
         long now = System.currentTimeMillis();
         if (now - lastRequest < MIN_INTERVAL_MS) return;
         lastRequest = now;

@@ -51,7 +51,7 @@ public record NearbyContainersPayload(List<ContainerEntry> containers, int batch
         public static final StreamCodec<RegistryFriendlyByteBuf, ContainerEntry> STREAM_CODEC =
                 StreamCodec.composite(
                         BlockPos.STREAM_CODEC, ContainerEntry::pos,
-                        ItemStack.STREAM_CODEC.apply(ByteBufCodecs.list(512)), ContainerEntry::items,
+                        ItemStack.STREAM_CODEC.apply(ByteBufCodecs.list(4096)), ContainerEntry::items,
                         ContainerEntry::new
                 );
     }

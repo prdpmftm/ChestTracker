@@ -23,7 +23,7 @@ public final class NearbyScanJob {
     /** Hard safety caps for an all-items warehouse. */
     private static final int MAX_CONTAINERS = 65536;
     private static final int MAX_ITEMS = 524288;
-    private static final int MAX_ITEMS_PER_CONTAINER = 512;
+    private static final int MAX_ITEMS_PER_CONTAINER = 2048;
 
     private final ServerPlayer player;
     private final ServerLevel level;
@@ -57,10 +57,6 @@ public final class NearbyScanJob {
             int dz = (index / side) - chunkRadius;
             index++;
             scanChunk(centerChunk.x + dx, centerChunk.z + dz);
-            if (entries.size() >= MAX_CONTAINERS || itemCount >= MAX_ITEMS) {
-                index = totalChunks;
-                return true;
-            }
         }
         return index >= totalChunks;
     }
@@ -81,9 +77,6 @@ public final class NearbyScanJob {
                 if (stack != null && !stack.isEmpty()) items.add(stack.copy());
             }
             if (items.isEmpty()) continue;
-            if (items.size() > MAX_ITEMS_PER_CONTAINER)
-                items = new ArrayList<>(items.subList(0, MAX_ITEMS_PER_CONTAINER));
-
             entries.add(new NearbyContainersPayload.ContainerEntry(pos.immutable(), items));
             itemCount += items.size();
         }

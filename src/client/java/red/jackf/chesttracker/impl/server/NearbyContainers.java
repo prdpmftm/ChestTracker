@@ -68,7 +68,6 @@ public final class NearbyContainers {
             stagingItems = 0;
         }
         for (var entry : payload.containers()) {
-            if (staging.size() >= MAX_CONTAINERS || stagingItems >= MAX_ITEMS) break;
             staging.put(entry.pos(), entry.items());
             stagingItems += entry.items().size();
         }

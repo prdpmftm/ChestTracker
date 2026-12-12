@@ -29,7 +29,7 @@ public class TakeAmountScreen extends Screen {
     public TakeAmountScreen(ItemStack stack) {
         super(TITLE);
         this.stack = stack.copy();
-        this.max = Math.max(1, Math.min(stack.getCount(), 4096));
+        this.max = Math.max(1, Math.min(stack.getCount(), 65536));
         this.amount = this.max;
     }
 
@@ -42,7 +42,7 @@ public class TakeAmountScreen extends Screen {
 
         this.amountBox = this.addRenderableWidget(new EditBox(this.font, cx - 30, cy - 4, 60, 18, AMOUNT));
         this.amountBox.setValue(Integer.toString(this.amount));
-        this.amountBox.setFilter(text -> text.isEmpty() || text.matches("\\d{1,5}"));
+        this.amountBox.setFilter(text -> text.isEmpty() || text.matches("\\d{1,6}"));
         this.amountBox.setResponder(text -> {
             if (this.syncing) return;
             try {
