@@ -17,7 +17,7 @@ import java.util.List;
  * <p>Large areas are sent in several batches so a warehouse never exceeds the packet size limit:
  * the client collects batches until {@code batchIndex == batchTotal - 1}.</p>
  */
-public record NearbyContainersPayload(List<ContainerEntry> containers, int batchIndex, int batchTotal)
+public record NearbyContainersPayload(List<ContainerEntry> containers, int batchIndex, int batchTotal, int scanId)
         implements CustomPacketPayload {
     public static final Type<NearbyContainersPayload> TYPE =
             new Type<>(Identifier.fromNamespaceAndPath("chesttracker", "nearby_containers"));
@@ -33,11 +33,13 @@ public record NearbyContainersPayload(List<ContainerEntry> containers, int batch
                     NearbyContainersPayload::batchIndex,
                     ByteBufCodecs.VAR_INT,
                     NearbyContainersPayload::batchTotal,
+                    ByteBufCodecs.VAR_INT,
+                    NearbyContainersPayload::scanId,
                     NearbyContainersPayload::new
             );
 
     public static NearbyContainersPayload single(List<ContainerEntry> containers) {
-        return new NearbyContainersPayload(containers, 0, 1);
+        return new NearbyContainersPayload(containers, 0, 1, 0);
     }
 
     @Override

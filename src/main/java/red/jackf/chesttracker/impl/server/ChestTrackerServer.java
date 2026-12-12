@@ -157,14 +157,17 @@ public class ChestTrackerServer implements ModInitializer {
         }
     }
 
+    private static final java.util.concurrent.atomic.AtomicInteger SCAN_ID = new java.util.concurrent.atomic.AtomicInteger();
+
     private static void sendBatches(ServerPlayer player, List<NearbyContainersPayload.ContainerEntry> scanned) {
         int total = Math.max(1, (scanned.size() + NearbyContainersPayload.BATCH_SIZE - 1) / NearbyContainersPayload.BATCH_SIZE);
-        LOGGER.info("Nearby sync for {}: {} containers in {} batch(es)", player.getName().getString(), scanned.size(), total);
+        int scanId = SCAN_ID.incrementAndGet();
+        LOGGER.info("Nearby sync for {}: {} containers in {} batch(es) (scan {})", player.getName().getString(), scanned.size(), total, scanId);
         for (int i = 0; i < total; i++) {
             int from = i * NearbyContainersPayload.BATCH_SIZE;
             int to = Math.min(scanned.size(), from + NearbyContainersPayload.BATCH_SIZE);
             ServerPlayNetworking.send(player, new NearbyContainersPayload(
-                    java.util.List.copyOf(scanned.subList(from, to)), i, total));
+                    java.util.List.copyOf(scanned.subList(from, to)), i, total, scanId));
         }
     }
 

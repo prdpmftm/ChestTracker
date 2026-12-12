@@ -44,7 +44,9 @@ public class JadeClientContentsPreview implements IBlockComponentProvider {
 
         var stacks = ItemStacks.flattenStacks(memoryItems, true);
 
-        int max = config.getInt(accessor.showDetails() ? JadeIds.UNIVERSAL_ITEM_STORAGE_DETAILED_AMOUNT : JadeIds.UNIVERSAL_ITEM_STORAGE_NORMAL_AMOUNT);
+        int configuredMax = config.getInt(accessor.showDetails() ? JadeIds.UNIVERSAL_ITEM_STORAGE_DETAILED_AMOUNT : JadeIds.UNIVERSAL_ITEM_STORAGE_NORMAL_AMOUNT);
+        // show every item type in the container, not just the Jade configured amount
+        int max = Math.max(configuredMax, stacks.size());
         int perLine = config.getInt(JadeIds.UNIVERSAL_ITEM_STORAGE_ITEMS_PER_LINE);
 
         List<List<LayoutElement>> lines = new ArrayList<>();

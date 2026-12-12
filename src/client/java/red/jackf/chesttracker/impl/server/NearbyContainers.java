@@ -19,8 +19,8 @@ import java.util.Optional;
  */
 public final class NearbyContainers {
     private static final long CACHE_MS = 5000;
-    private static final int MAX_CONTAINERS = 4096;
-    private static final int MAX_ITEMS = 32768;
+    private static final int MAX_CONTAINERS = 65536;
+    private static final int MAX_ITEMS = 524288;
     private static final long REQUEST_INTERVAL_MS = 1500;
 
     private static volatile Map<BlockPos, List<ItemStack>> containers = Map.of();
@@ -57,8 +57,13 @@ public final class NearbyContainers {
             ClientPlayNetworking.send(new RequestNearbyContainersPayload());
     }
 
+    private static int currentScanId = -1;
+
     public static boolean accept(NearbyContainersPayload payload) {
-        if (payload.batchIndex() == 0) {
+        // a newer scan supersedes anything still being collected; older batches are dropped
+        if (payload.scanId() < currentScanId) return false;
+        if (payload.scanId() > currentScanId) {
+            currentScanId = payload.scanId();
             staging = new HashMap<>();
             stagingItems = 0;
         }
