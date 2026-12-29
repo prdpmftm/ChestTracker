@@ -7,11 +7,13 @@
   "authors": [
     "JackFred",
     "ponuing",
-    "Mgmt_Dept"
+    "Mgmt_Dept",
+    "prdpmftm"
   ],
   "contributors": [
     "WinTone01 - Turkish Translations ",
-    "Mgmt_Dept - maintenance, server side limits and container sync"
+    "Mgmt_Dept - server side limits and container sync",
+    "prdpmftm - sync performance optimization and maintenance"
   ],
   "contact": {
     "homepage": "https://modrinth.com/mod/chest-tracker-mgmtdept",

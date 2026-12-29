@@ -18,7 +18,8 @@ import java.util.Optional;
  * and whether the player has the permission; the client only sends the intent and an optional
  * target position hint.</p>
  */
-public record RemoteTakePayload(ItemStack stack, Optional<BlockPos> targetPos) implements CustomPacketPayload {
+public record RemoteTakePayload(ItemStack stack, boolean hasTargetPos, BlockPos rawTargetPos)
+        implements CustomPacketPayload {
     public static final Type<RemoteTakePayload> TYPE =
             new Type<>(Identifier.fromNamespaceAndPath("chesttracker", "remote_take"));
 
@@ -26,13 +27,23 @@ public record RemoteTakePayload(ItemStack stack, Optional<BlockPos> targetPos) i
             StreamCodec.composite(
                     ItemStack.STREAM_CODEC,
                     RemoteTakePayload::stack,
-                    ByteBufCodecs.optional(BlockPos.STREAM_CODEC),
-                    RemoteTakePayload::targetPos,
+                    ByteBufCodecs.BOOL,
+                    RemoteTakePayload::hasTargetPos,
+                    BlockPos.STREAM_CODEC,
+                    RemoteTakePayload::rawTargetPos,
                     RemoteTakePayload::new
             );
 
+    public RemoteTakePayload(ItemStack stack, Optional<BlockPos> targetPos) {
+        this(stack, targetPos.isPresent(), targetPos.orElse(BlockPos.ZERO));
+    }
+
     public RemoteTakePayload(ItemStack stack) {
-        this(stack, Optional.empty());
+        this(stack, false, BlockPos.ZERO);
+    }
+
+    public Optional<BlockPos> targetPos() {
+        return hasTargetPos ? Optional.of(rawTargetPos) : Optional.empty();
     }
 
     @Override
