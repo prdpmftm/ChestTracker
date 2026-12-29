@@ -46,6 +46,8 @@ public final class ServerLimitsConfig {
     public int nearbyContainerSyncPermissionLevel = 0;
     /** Minimum time between two scans for the same player, in milliseconds. */
     public int nearbyContainerScanCooldownMs = 500;
+    /** Log every nearby-container sync batch summary at INFO level (DEBUG when false). */
+    public boolean logNearbyContainerSync = false;
 
     /**
      * Experimental: allow clients to take an item from the closest container around them.
@@ -58,6 +60,10 @@ public final class ServerLimitsConfig {
     public int remoteTakePermissionLevel = 0;
     /** Minimum time between two remote takes by the same player, in milliseconds. */
     public int remoteTakeCooldownMs = 400;
+    /** Maximum number of items moved by a single remote-take request (default 2304 = 36 stacks). */
+    public int remoteTakeMaxPerRequest = 2304;
+    /** Log every remote-take transfer at INFO level (DEBUG when false). */
+    public boolean logRemoteTake = false;
     /**
      * Block ids that are never used as a remote-take target. Hoppers are excluded by default;
      * add e.g. "minecraft:dropper" or "minecraft:blast_furnace" to restrict more blocks.

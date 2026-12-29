@@ -2,6 +2,8 @@ package red.jackf.chesttracker.impl.server;
 
 import net.fabricmc.api.EnvType;
 import net.fabricmc.api.ModInitializer;
+import net.fabricmc.fabric.api.entity.event.v1.ServerEntityWorldChangeEvents;
+import net.fabricmc.fabric.api.entity.event.v1.ServerPlayerEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
@@ -35,7 +37,8 @@ public class ChestTrackerServer implements ModInitializer {
     private static final Map<UUID, Long> LAST_SCAN = new ConcurrentHashMap<>();
     /** Scans currently in progress, spread over server ticks. */
     private static final Map<UUID, NearbyScanJob> JOBS = new java.util.HashMap<>();
-    private static final long SCAN_COOLDOWN_MS = 500;
+    /** Fingerprint of the last snapshot sent to each player; avoids resending identical batches. */
+    private static final Map<UUID, NearbyScanJob.SyncFingerprint> LAST_SYNC = new ConcurrentHashMap<>();
     /** Global budget so many players asking at once cannot flood the server with scans. */
     private static final long GLOBAL_SCAN_INTERVAL_MS = 50;
     private static long lastGlobalScan = 0;
@@ -101,9 +104,24 @@ public class ChestTrackerServer implements ModInitializer {
                 context.server().execute(() -> RemoteTakeHandler.handle(context.player(), payload)));
 
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
-            LAST_SCAN.remove(handler.player.getUUID());
-            JOBS.remove(handler.player.getUUID());
-            RemoteTakeHandler.forget(handler.player.getUUID());
+            UUID uuid = handler.player.getUUID();
+            LAST_SCAN.remove(uuid);
+            JOBS.remove(uuid);
+            LAST_SYNC.remove(uuid);
+            RemoteTakeHandler.forget(uuid);
+        });
+
+        // clients clear their nearby cache on dimension change, so drop the remembered digest too
+        ServerEntityWorldChangeEvents.AFTER_PLAYER_CHANGE_WORLD.register((player, origin, destination) -> {
+            UUID uuid = player.getUUID();
+            JOBS.remove(uuid);
+            LAST_SYNC.remove(uuid);
+        });
+
+        ServerPlayerEvents.AFTER_RESPAWN.register((oldPlayer, newPlayer, alive) -> {
+            UUID uuid = newPlayer.getUUID();
+            JOBS.remove(uuid);
+            LAST_SYNC.remove(uuid);
         });
 
         // pick up config changes made before /reload
@@ -145,13 +163,14 @@ public class ChestTrackerServer implements ModInitializer {
         while (iterator.hasNext()) {
             var entry = iterator.next();
             ServerPlayer player = server.getPlayerList().getPlayer(entry.getKey());
-            if (player == null || player.hasDisconnected()) {
+            NearbyScanJob job = entry.getValue();
+            if (player == null || player.hasDisconnected() || player.level() != job.level()) {
                 iterator.remove();
                 continue;
             }
-            NearbyScanJob job = entry.getValue();
             if (job.tick()) {
-                sendBatches(player, job.results());
+                LAST_SCAN.put(player.getUUID(), System.currentTimeMillis());
+                sendBatchesIfChanged(player, job.results(), job.fingerprint());
                 iterator.remove();
             }
         }
@@ -159,10 +178,28 @@ public class ChestTrackerServer implements ModInitializer {
 
     private static final java.util.concurrent.atomic.AtomicInteger SCAN_ID = new java.util.concurrent.atomic.AtomicInteger();
 
-    private static void sendBatches(ServerPlayer player, List<NearbyContainersPayload.ContainerEntry> scanned) {
+    private static void sendBatchesIfChanged(
+            ServerPlayer player,
+            List<NearbyContainersPayload.ContainerEntry> scanned,
+            NearbyScanJob.SyncFingerprint fingerprint
+    ) {
+        NearbyScanJob.SyncFingerprint previous = LAST_SYNC.get(player.getUUID());
+        if (fingerprint.equals(previous)) {
+            LOGGER.debug("Nearby sync unchanged for {}: {} containers, skipping send",
+                    player.getName().getString(), scanned.size());
+            return;
+        }
+        LAST_SYNC.put(player.getUUID(), fingerprint);
+
         int total = Math.max(1, (scanned.size() + NearbyContainersPayload.BATCH_SIZE - 1) / NearbyContainersPayload.BATCH_SIZE);
         int scanId = SCAN_ID.incrementAndGet();
-        LOGGER.info("Nearby sync for {}: {} containers in {} batch(es) (scan {})", player.getName().getString(), scanned.size(), total, scanId);
+        if (ServerLimitsConfig.get().logNearbyContainerSync) {
+            LOGGER.info("Nearby sync for {}: {} containers in {} batch(es) (scan {})",
+                    player.getName().getString(), scanned.size(), total, scanId);
+        } else {
+            LOGGER.debug("Nearby sync for {}: {} containers in {} batch(es) (scan {})",
+                    player.getName().getString(), scanned.size(), total, scanId);
+        }
         for (int i = 0; i < total; i++) {
             int from = i * NearbyContainersPayload.BATCH_SIZE;
             int to = Math.min(scanned.size(), from + NearbyContainersPayload.BATCH_SIZE);

@@ -8,6 +8,7 @@ import net.minecraft.client.Minecraft;
 import red.jackf.chesttracker.api.memory.Memory;
 import red.jackf.chesttracker.api.memory.MemoryBankAccess;
 import red.jackf.chesttracker.impl.config.ChestTrackerConfig;
+import red.jackf.chesttracker.impl.server.NearbyContainers;
 import red.jackf.chesttracker.impl.util.ItemStacks;
 
 import java.util.Optional;
@@ -26,26 +27,37 @@ public enum WTHITClientContentsPreview implements IBlockComponentProvider {
         // dont do anything if existing
         if (tooltip.getLine(ItemData.ID) != null) return;
 
-        MemoryBankAccess.INSTANCE.getLoaded().ifPresent(bank -> {
-            Optional<Memory> memory = bank.getMemory(accessor.getWorld(), accessor.getPosition());
-            if (memory.isEmpty()) return;
+        boolean shown = false;
+        var bank = MemoryBankAccess.INSTANCE.getLoaded();
+        if (bank.isPresent()) {
+            Optional<Memory> memory = bank.get().getMemory(accessor.getWorld(), accessor.getPosition());
+            if (memory.isPresent()) {
+                // show items
+                var stacks = ItemStacks.flattenStacks(memory.get().items(), true);
+                tooltip.setLine(ItemData.ID, new ItemListComponent(stacks, config.getInt(ItemData.CONFIG_MAX_HEIGHT)));
 
-            // show items
-            var stacks = ItemStacks.flattenStacks(memory.get().items(), true);
-            tooltip.setLine(ItemData.ID, new ItemListComponent(stacks, config.getInt(ItemData.CONFIG_MAX_HEIGHT)));
+                if (Minecraft.getInstance().options.keyShift.isDown() && config.getBoolean(ChestTrackerWTHITPlugin.CONFIG_SHOW_TEXT)) {
+                    tooltip.addLine(translatable("chesttracker.compatibility.brand", translatable("chesttracker.title").withStyle(ChatFormatting.GOLD)).withStyle(ChatFormatting.GRAY));
+                }
 
-            if (Minecraft.getInstance().options.keyShift.isDown() && config.getBoolean(ChestTrackerWTHITPlugin.CONFIG_SHOW_TEXT)) {
-                tooltip.addLine(translatable("chesttracker.compatibility.brand", translatable("chesttracker.title").withStyle(ChatFormatting.GOLD)).withStyle(ChatFormatting.GRAY));
+                // add name
+                var formatter = IWailaConfig.get().getFormatter();
+                if (tooltip.getLine(WailaConstants.OBJECT_NAME_TAG) == null && memory.get().renderName() != null) {
+                    tooltip.setLine(WailaConstants.OBJECT_NAME_TAG, formatter.blockName(memory.get().renderName().getString()
+                            + " ("
+                            + accessor.getBlock().getName().getString()
+                            + ")"));
+                }
+                shown = true;
             }
+        }
 
-            // add name
-            var formatter = IWailaConfig.get().getFormatter();
-            if (tooltip.getLine(WailaConstants.OBJECT_NAME_TAG) == null && memory.get().renderName() != null) {
-                tooltip.setLine(WailaConstants.OBJECT_NAME_TAG, formatter.blockName(memory.get().renderName().getString()
-                        + " ("
-                        + accessor.getBlock().getName().getString()
-                        + ")"));
-            }
-        });
+        // read-only fallback to synced nearby container cache, consistent with Jade preview
+        if (!shown) {
+            NearbyContainers.get(accessor.getPosition()).ifPresent(items -> {
+                var stacks = ItemStacks.flattenStacks(items, true);
+                tooltip.setLine(ItemData.ID, new ItemListComponent(stacks, config.getInt(ItemData.CONFIG_MAX_HEIGHT)));
+            });
+        }
     }
 }

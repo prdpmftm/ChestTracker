@@ -88,7 +88,7 @@ public class ChestTracker implements ClientModInitializer {
 
     public static void openInGame(Minecraft client, @Nullable Screen parent) {
         // ask the server for the contents of the containers around us when the screen opens
-        NearbyContainers.requestNow();
+        NearbyContainers.requestIfStale(2000);
         client.setScreen(new ChestTrackerScreen(parent));
     }
 
@@ -115,7 +115,10 @@ public class ChestTracker implements ClientModInitializer {
         }
 
         if (items.isEmpty()) NearbyContainers.get(pos).ifPresent(items::addAll);
-        if (items.isEmpty()) return;
+        if (items.isEmpty()) {
+            NearbyContainers.requestIfNeeded();
+            return;
+        }
 
         SearchRequest request = new SearchRequest();
         AnyOfCriterion any = new AnyOfCriterion();
@@ -150,6 +153,7 @@ public class ChestTracker implements ClientModInitializer {
         ClientPlayNetworking.registerGlobalReceiver(RemoteTakeResultPayload.TYPE, (payload, context) ->
                 context.client().execute(() -> {
                     if (context.client().player == null) return;
+                    if (payload.success()) NearbyContainers.requestNow();
                     Component message = payload.success()
                             ? Component.translatable("chesttracker.remote_take.success", payload.moved())
                             : Component.translatable("chesttracker.remote_take.fail."
@@ -178,13 +182,6 @@ public class ChestTracker implements ClientModInitializer {
             if (client.screen == null && client.level != null)
                 while (SEARCH_POINTED.consumeClick())
                     searchPointedBlock(client);
-
-            // keep nearby container data warm while looking at a block, so Jade can show it immediately
-            if (client.screen == null && client.level != null
-                    && client.hitResult instanceof BlockHitResult hit
-                    && hit.getType() == HitResult.Type.BLOCK) {
-                NearbyContainers.requestIfNeeded();
-            }
         });
 
         ClientTickEvents.START_WORLD_TICK.register(ignored -> MemoryBankAccessImpl.INSTANCE.getLoadedInternal().ifPresent(bank -> {

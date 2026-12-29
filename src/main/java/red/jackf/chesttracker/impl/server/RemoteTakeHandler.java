@@ -30,8 +30,8 @@ import java.util.concurrent.ConcurrentHashMap;
 public final class RemoteTakeHandler {
     private static final Logger LOGGER = LogManager.getLogger("chesttracker/server");
     private static final Map<UUID, Long> LAST_TAKE = new ConcurrentHashMap<>();
-    /** Never move more than a full stack per request. */
-    private static final int MAX_PER_REQUEST = 65536;
+    /** Default cap matching a full player inventory (36 slots * 64). */
+    private static final int MAX_PER_REQUEST = 2304;
 
     private RemoteTakeHandler() {
     }
@@ -65,11 +65,18 @@ public final class RemoteTakeHandler {
         // same six-chunk radius as search and nearby sync
         int range = config.remoteTakeMaxRangeBlocks > 0 ? config.remoteTakeMaxRangeBlocks : 6 * 16;
 
-        // exact component match first so a shulker box with different contents never wins
-        Container found = findClosestContainer(player, wanted, range, config, false);
+        // exact component match first (direct hinted position before full fallback scan)
+        BlockPos hintedPos = payload.targetPos().orElse(null);
+        Container found = hintedPos != null ? resolveTargetContainer(player, hintedPos, wanted, range, config, false) : null;
+        if (found == null) {
+            found = findClosestContainer(player, wanted, range, config, false);
+        }
         boolean shulkerFallback = false;
         if (found == null) {
-            found = findClosestContainer(player, wanted, range, config, true);
+            found = hintedPos != null ? resolveTargetContainer(player, hintedPos, wanted, range, config, true) : null;
+            if (found == null) {
+                found = findClosestContainer(player, wanted, range, config, true);
+            }
             shulkerFallback = found != null;
         }
         if (found == null) {
@@ -77,16 +84,34 @@ public final class RemoteTakeHandler {
             return;
         }
 
-        int moved = moveOut(player, found, wanted, shulkerFallback);
+        int maxPerRequest = config.remoteTakeMaxPerRequest > 0 ? config.remoteTakeMaxPerRequest : MAX_PER_REQUEST;
+        int moved = moveOut(player, found, wanted, shulkerFallback, maxPerRequest);
         if (moved > 0) {
-            LOGGER.info("Remote take: {} moved {}x {} (range {})", player.getName().getString(),
-                    moved, wanted.getHoverName().getString(), range);
+            if (config.logRemoteTake) {
+                LOGGER.info("Remote take: {} moved {}x {} (range {})", player.getName().getString(),
+                        moved, wanted.getHoverName().getString(), range);
+            } else {
+                LOGGER.debug("Remote take: {} moved {}x {} (range {})", player.getName().getString(),
+                        moved, wanted.getHoverName().getString(), range);
+            }
         }
         reply(player, moved > 0, moved, moved > 0 ? "" : "full");
     }
 
     public static void forget(UUID player) {
         LAST_TAKE.remove(player);
+    }
+
+    /** Direct lookup of a client-hinted container position with full range/chunk/permission/blacklist validation. */
+    private static Container resolveTargetContainer(ServerPlayer player, BlockPos pos, ItemStack wanted, int range,
+                                                    ServerLimitsConfig config, boolean allowShulkerFallback) {
+        double rangeSq = (double) range * range;
+        if (pos.distSqr(player.blockPosition()) > rangeSq) return null;
+        LevelChunk chunk = player.level().getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4);
+        if (chunk == null) return null;
+        BlockEntity blockEntity = chunk.getBlockEntities().get(pos);
+        if (blockEntity == null) return null;
+        return validateTarget(player, blockEntity, wanted, config, allowShulkerFallback);
     }
 
     /** Closest loaded container, within {@code range} blocks, that still holds the requested item. */
@@ -107,24 +132,31 @@ public final class RemoteTakeHandler {
                 LevelChunk chunk = level.getChunkSource().getChunkNow(centerChunkX + dx, centerChunkZ + dz);
                 if (chunk == null) continue;
                 for (BlockEntity blockEntity : chunk.getBlockEntities().values()) {
-                    // hoppers are never a valid remote-take target, and neither is anything the
-                    // server owner put in remoteTakeBlockedBlocks
-                    if (blockEntity instanceof HopperBlockEntity) continue;
-                    String blockId = blockId(blockEntity);
-                    if (isBlocked(config, blockId)) continue;
-                    if (!passesPerBlockPermission(player, config, blockId)) continue;
-                    if (!(blockEntity instanceof Container container)) continue;
                     BlockPos pos = blockEntity.getBlockPos();
                     double dist = pos.distSqr(center);
                     if (dist > rangeSq || dist >= bestDist) continue;
-                    if (!container.stillValid(player)) continue;
-                    if (!contains(container, wanted, allowShulkerFallback)) continue;
+                    Container container = validateTarget(player, blockEntity, wanted, config, allowShulkerFallback);
+                    if (container == null) continue;
                     best = container;
                     bestDist = dist;
                 }
             }
         }
         return best;
+    }
+
+    private static Container validateTarget(ServerPlayer player, BlockEntity blockEntity, ItemStack wanted,
+                                            ServerLimitsConfig config, boolean allowShulkerFallback) {
+        // hoppers are never a valid remote-take target, and neither is anything the
+        // server owner put in remoteTakeBlockedBlocks
+        if (blockEntity instanceof HopperBlockEntity) return null;
+        String blockId = blockId(blockEntity);
+        if (isBlocked(config, blockId)) return null;
+        if (!passesPerBlockPermission(player, config, blockId)) return null;
+        if (!(blockEntity instanceof Container container)) return null;
+        if (!container.stillValid(player)) return null;
+        if (!contains(container, wanted, allowShulkerFallback)) return null;
+        return container;
     }
 
     private static String blockId(BlockEntity blockEntity) {
@@ -163,9 +195,10 @@ public final class RemoteTakeHandler {
         return false;
     }
 
-    /** Move up to a stack out of the container and into the player inventory (or drop the rest). */
-    private static int moveOut(ServerPlayer player, Container container, ItemStack wanted, boolean allowShulkerFallback) {
-        int toTake = Math.min(wanted.getCount(), MAX_PER_REQUEST);
+    /** Move up to {@code maxPerRequest} items out of the container and into the player inventory (or drop the rest). */
+    private static int moveOut(ServerPlayer player, Container container, ItemStack wanted,
+                               boolean allowShulkerFallback, int maxPerRequest) {
+        int toTake = Math.min(wanted.getCount(), maxPerRequest);
         int moved = 0;
         for (int i = 0; i < container.getContainerSize() && moved < toTake; i++) {
             // another player may have emptied or broken the container since the scan; the whole

@@ -32,8 +32,8 @@ public class ChestTrackerWhereIsItPlugin implements WhereIsItClientPlugin {
             ProviderUtils.getPlayersCurrentKey().ifPresent(key -> MemoryBankAccessImpl.INSTANCE.getLoadedInternal()
                     .ifPresent(bank -> results.addAll(bank.doSearch(key, request))));
 
-            // 2. containers synced from the server (never opened), avoids the slow server side scan
-            NearbyContainers.requestIfNeeded();
+            // 2. containers synced from the server (never opened), prefer cached data to avoid rescanning
+            NearbyContainers.requestIfEmpty();
             for (var entry : NearbyContainers.entries().entrySet()) {
                 for (ItemStack stack : entry.getValue()) {
                     if (SearchRequest.check(stack, request)) {
