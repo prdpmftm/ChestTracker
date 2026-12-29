@@ -3,11 +3,14 @@ name: Build
 on:
   push:
     branches: [ master ]
+    tags:
+      - 'v*'
+      - '[0-9]*.*'
   pull_request:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -40,3 +43,32 @@ jobs:
           name: chesttracker-jars
           path: build/libs/*.jar
           if-no-files-found: error
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          BASE_VER="${TAG#v}"
+          BASE_VER="${BASE_VER%%+*}"
+          NOTES_FILE="changelogs/${BASE_VER}.md"
+
+          shopt -s nullglob
+          JARS=()
+          for f in build/libs/chesttracker-*.jar; do
+            [[ "$f" == *-dev.jar ]] && continue
+            JARS+=("$f")
+          done
+          if [ ${#JARS[@]} -eq 0 ]; then
+            echo "No built jars found in build/libs/" >&2
+            exit 1
+          fi
+
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            gh release upload "${TAG}" "${JARS[@]}" --clobber
+          elif [ -f "${NOTES_FILE}" ]; then
+            gh release create "${TAG}" "${JARS[@]}" --title "${TAG}" --notes-file "${NOTES_FILE}"
+          else
+            gh release create "${TAG}" "${JARS[@]}" --title "${TAG}" --generate-notes
+          fi
