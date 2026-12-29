@@ -9,7 +9,7 @@ import red.jackf.UpdateDependenciesTask
 
 plugins {
     id("maven-publish")
-    id("fabric-loom") version "1.17-SNAPSHOT"
+    id("fabric-loom") version "1.18.4"
     id("com.github.breadmoirai.github-release") version "2.5.2"
     id("org.ajoberstar.grgit") version "5.3.0"
     id("me.modmuss50.mod-publish-plugin") version "0.8.3"
@@ -153,6 +153,8 @@ repositories {
 
 java {
     withSourcesJar()
+    sourceCompatibility = JavaVersion.VERSION_21
+    targetCompatibility = JavaVersion.VERSION_21
 }
 
 loom {
