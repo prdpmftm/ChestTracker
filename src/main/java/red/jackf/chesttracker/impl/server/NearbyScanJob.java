@@ -1,11 +1,14 @@
 package red.jackf.chesttracker.impl.server;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.Container;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.chunk.LevelChunk;
 import red.jackf.chesttracker.impl.network.NearbyContainersPayload;
@@ -20,10 +23,6 @@ import java.util.List;
 public final class NearbyScanJob {
     /** Chunks read per tick; keeps a large scan from stalling the server. */
     private static final int CHUNKS_PER_TICK = 4;
-    /** Hard safety caps for an all-items warehouse. */
-    private static final int MAX_CONTAINERS = 65536;
-    private static final int MAX_ITEMS = 524288;
-    private static final int MAX_ITEMS_PER_CONTAINER = 2048;
 
     private final ServerPlayer player;
     private final ServerLevel level;
@@ -36,6 +35,9 @@ public final class NearbyScanJob {
 
     private final List<NearbyContainersPayload.ContainerEntry> entries = new ArrayList<>();
     private int itemCount;
+    private long xorHash;
+    private long sumHash;
+    private long mixHash;
     private int index;
 
     public NearbyScanJob(ServerPlayer player, int radiusBlocks) {
@@ -77,16 +79,60 @@ public final class NearbyScanJob {
                 if (stack != null && !stack.isEmpty()) items.add(stack.copy());
             }
             if (items.isEmpty()) continue;
-            entries.add(new NearbyContainersPayload.ContainerEntry(pos.immutable(), items));
+
+            BlockPos immutablePos = pos.immutable();
+            entries.add(new NearbyContainersPayload.ContainerEntry(immutablePos, items));
             itemCount += items.size();
+
+            long entryHash = hashEntry(immutablePos, items);
+            xorHash ^= entryHash;
+            sumHash += entryHash;
+            mixHash += mix64(entryHash ^ 0xD1B54A32D192ED03L);
         }
+    }
+
+    private static long hashEntry(BlockPos pos, List<ItemStack> items) {
+        long h = mix64(pos.asLong() ^ 0x9E3779B97F4A7C15L);
+        h = mix64(h ^ items.size());
+        for (ItemStack stack : items) {
+            int itemId = BuiltInRegistries.ITEM.getId(stack.getItem());
+            int compHash = stack.getComponentsPatch().hashCode();
+            long stackBits = (((long) itemId) << 32) ^ (compHash & 0xFFFFFFFFL);
+            h = mix64(h ^ stackBits);
+            h = mix64(h ^ stack.getCount());
+        }
+        return h;
+    }
+
+    private static long mix64(long z) {
+        z = (z ^ (z >>> 30)) * 0xBF58476D1CE4E5B9L;
+        z = (z ^ (z >>> 27)) * 0x94D049BB133111EBL;
+        return z ^ (z >>> 31);
     }
 
     public ServerPlayer player() {
         return player;
     }
 
+    public ServerLevel level() {
+        return level;
+    }
+
     public List<NearbyContainersPayload.ContainerEntry> results() {
         return entries;
     }
+
+    /** Order-independent summary of the scanned containers and items, used to skip redundant syncs. */
+    public SyncFingerprint fingerprint() {
+        return new SyncFingerprint(level.dimension(), entries.size(), itemCount, xorHash, sumHash, mixHash);
+    }
+
+    public record SyncFingerprint(
+            ResourceKey<Level> dimension,
+            int containerCount,
+            int itemCount,
+            long xorHash,
+            long sumHash,
+            long mixHash
+    ) {}
 }

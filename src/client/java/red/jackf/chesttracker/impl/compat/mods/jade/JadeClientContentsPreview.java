@@ -88,14 +88,15 @@ public class JadeClientContentsPreview implements IBlockComponentProvider {
             }
         }
 
-        // not opened yet: use the container contents the server sent for this area
+        // not opened yet: prefer the cached nearby container contents without triggering periodic rescans
         if (!shown) {
-            NearbyContainers.requestIfNeeded();
-            NearbyContainers.get(accessor.getPosition())
-                    .ifPresent(items -> {
-                        possiblyAddItems(tooltip, accessor, config, items);
-                        tooltip.add(Component.translatable("chesttracker.jade.nearby").withStyle(ChatFormatting.GRAY));
-                    });
+            var synced = NearbyContainers.get(accessor.getPosition());
+            if (synced.isPresent()) {
+                possiblyAddItems(tooltip, accessor, config, synced.get());
+                tooltip.add(Component.translatable("chesttracker.jade.nearby").withStyle(ChatFormatting.GRAY));
+            } else if (accessor.getLevel().getBlockEntity(accessor.getPosition()) instanceof net.minecraft.world.Container) {
+                NearbyContainers.requestIfEmpty();
+            }
         }
     }
 

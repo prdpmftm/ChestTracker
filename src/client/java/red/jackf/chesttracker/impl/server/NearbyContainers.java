@@ -4,6 +4,8 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.item.ItemStack;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 import red.jackf.chesttracker.impl.network.NearbyContainersPayload;
 import red.jackf.chesttracker.impl.network.RequestNearbyContainersPayload;
 
@@ -18,10 +20,10 @@ import java.util.Optional;
  * Used for the Jade preview and the Litematica material counting when a container was never opened.
  */
 public final class NearbyContainers {
-    private static final long CACHE_MS = 5000;
-    private static final int MAX_CONTAINERS = 65536;
-    private static final int MAX_ITEMS = 524288;
-    private static final long REQUEST_INTERVAL_MS = 1500;
+    private static final Logger LOGGER = LogManager.getLogger("chesttracker/client");
+    private static final long CACHE_MS = 30_000L;
+    private static final long REQUEST_INTERVAL_MS = 10_000L;
+    private static final long MANUAL_REQUEST_INTERVAL_MS = 500L;
 
     private static volatile Map<BlockPos, List<ItemStack>> containers = Map.of();
     private static Map<BlockPos, List<ItemStack>> staging = new HashMap<>();
@@ -38,23 +40,32 @@ public final class NearbyContainers {
         requestNow();
     }
 
-    /** Ask for a refresh; throttled so typing in the search bar does not spam the server. */
+    /** Ask for a refresh; throttled so repeated opens or remote takes do not spam the server. */
     public static void requestNow() {
         long now = System.currentTimeMillis();
-        if (now - lastRequest < 200) return;
+        if (now - lastRequest < MANUAL_REQUEST_INTERVAL_MS) return;
         if (!ClientPlayNetworking.canSend(RequestNearbyContainersPayload.TYPE)) return;
         lastRequest = now;
         ClientPlayNetworking.send(new RequestNearbyContainersPayload());
+    }
+
+    /** Warm the cache once when empty so passive previews/lists reuse cached data instead of rescanning. */
+    public static void requestIfEmpty() {
+        if (!containers.isEmpty()) return;
+        requestIfNeeded();
     }
 
     /** Ask the server for a fresh scan, at most once per interval and only when the cache is stale. */
     public static void requestIfNeeded() {
         long now = System.currentTimeMillis();
         if (now - lastRequest < REQUEST_INTERVAL_MS) return;
-        if (now - lastResponse < CACHE_MS) return;
+        // Once we have a snapshot, measure staleness from the latest request or response so
+        // server-side unchanged skips do not cause repeated retry requests.
+        long freshnessAnchor = lastResponse > 0 ? Math.max(lastResponse, lastRequest) : lastResponse;
+        if (now - freshnessAnchor < CACHE_MS) return;
+        if (!ClientPlayNetworking.canSend(RequestNearbyContainersPayload.TYPE)) return;
         lastRequest = now;
-        if (ClientPlayNetworking.canSend(RequestNearbyContainersPayload.TYPE))
-            ClientPlayNetworking.send(new RequestNearbyContainersPayload());
+        ClientPlayNetworking.send(new RequestNearbyContainersPayload());
     }
 
     private static int currentScanId = -1;
@@ -75,8 +86,7 @@ public final class NearbyContainers {
         if (complete) {
             containers = staging;
             lastResponse = System.currentTimeMillis();
-            org.apache.logging.log4j.LogManager.getLogger("chesttracker/client")
-                    .info("Nearby sync received: {} containers, {} items", containers.size(), stagingItems);
+            LOGGER.debug("Nearby sync received: {} containers, {} items", containers.size(), stagingItems);
             staging = new HashMap<>();
             stagingItems = 0;
         }
@@ -124,8 +134,47 @@ public final class NearbyContainers {
         return all;
     }
 
+    /** Closest synced container holding an item matching {@code wanted} (exact match preferred over shulker fallback). */
+    public static Optional<BlockPos> findClosestContainer(ItemStack wanted) {
+        var player = Minecraft.getInstance().player;
+        if (player == null || wanted == null || wanted.isEmpty() || containers.isEmpty()) return Optional.empty();
+        var origin = player.blockPosition();
+        BlockPos exactBest = null;
+        double exactDist = Double.MAX_VALUE;
+        BlockPos shulkerBest = null;
+        double shulkerDist = Double.MAX_VALUE;
+        boolean isShulker = wanted.is(net.minecraft.tags.ItemTags.SHULKER_BOXES);
+
+        for (var entry : containers.entrySet()) {
+            BlockPos pos = entry.getKey();
+            double dist = pos.distSqr(origin);
+            boolean exactMatch = false;
+            boolean shulkerMatch = false;
+            for (ItemStack stack : entry.getValue()) {
+                if (ItemStack.isSameItemSameComponents(stack, wanted)) {
+                    exactMatch = true;
+                    break;
+                }
+                if (isShulker && stack.is(net.minecraft.tags.ItemTags.SHULKER_BOXES) && stack.getItem() == wanted.getItem()) {
+                    shulkerMatch = true;
+                }
+            }
+            if (exactMatch && dist < exactDist) {
+                exactBest = pos;
+                exactDist = dist;
+            } else if (shulkerMatch && dist < shulkerDist) {
+                shulkerBest = pos;
+                shulkerDist = dist;
+            }
+        }
+        return Optional.ofNullable(exactBest != null ? exactBest : shulkerBest);
+    }
+
     public static void clear() {
         containers = Map.of();
+        staging = new HashMap<>();
+        stagingItems = 0;
+        currentScanId = -1;
         lastResponse = 0;
         lastRequest = 0;
     }

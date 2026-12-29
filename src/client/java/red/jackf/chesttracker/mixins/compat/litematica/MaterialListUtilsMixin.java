@@ -42,8 +42,8 @@ public abstract class MaterialListUtilsMixin {
                 }
 
                 if (config.countNearbyMaterials) {
-                    // prefer the server synced container contents: includes containers never opened
-                    NearbyContainers.requestIfNeeded();
+                    // prefer the cached server synced container contents without triggering periodic rescans
+                    NearbyContainers.requestIfEmpty();
                     var synced = NearbyContainers.allItems();
 
                     if (!synced.isEmpty()) {

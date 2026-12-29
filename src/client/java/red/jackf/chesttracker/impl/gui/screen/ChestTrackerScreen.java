@@ -95,7 +95,7 @@ public class ChestTrackerScreen extends Screen {
     @Override
     protected void init() {
         // every way of opening this screen asks for the containers around the player once
-        NearbyContainers.requestIfStale(1000);
+        NearbyContainers.requestIfStale(2000);
 
         if (MemoryBankAccessImpl.INSTANCE.getLoadedInternal().isEmpty()) {
             // Opening from the inventory button should land on the main screen, not the bank manager:
@@ -330,7 +330,7 @@ public class ChestTrackerScreen extends Screen {
                     : mergeStacks(counted, extras).stream().sorted(itemSort.sort).toList();
 
             filter(this.search.getValue());
-            red.jackf.chesttracker.impl.ChestTracker.LOGGER.info(
+            red.jackf.chesttracker.impl.ChestTracker.LOGGER.debug(
                     "Item list: counted={} extras={} synced={} types={}",
                     counted.size(), extras.size(), synced.size(), this.items.size());
         });
