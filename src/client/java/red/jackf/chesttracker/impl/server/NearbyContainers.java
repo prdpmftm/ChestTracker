@@ -2,6 +2,8 @@ package red.jackf.chesttracker.impl.server;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.component.DataComponentPatch;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import org.apache.logging.log4j.LogManager;
@@ -10,14 +12,17 @@ import red.jackf.chesttracker.impl.network.NearbyContainersPayload;
 import red.jackf.chesttracker.impl.network.RequestNearbyContainersPayload;
 
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
 /**
  * Client side cache of the container contents the server sent for the area around the player.
- * Used for the Jade preview and the Litematica material counting when a container was never opened.
+ * Used for the Jade/WTHIT preview, GUI item list, WhereIsIt search, and Litematica material counting.
  */
 public final class NearbyContainers {
     private static final Logger LOGGER = LogManager.getLogger("chesttracker/client");
@@ -26,10 +31,16 @@ public final class NearbyContainers {
     private static final long MANUAL_REQUEST_INTERVAL_MS = 500L;
 
     private static volatile Map<BlockPos, List<ItemStack>> containers = Map.of();
+    /** Pre-aggregated item stacks across all synced containers, rebuilt only when sync updates. */
+    private static volatile List<ItemStack> cachedAllItems = List.of();
     private static Map<BlockPos, List<ItemStack>> staging = new HashMap<>();
+    private static List<BlockPos> stagingRemoved = new ArrayList<>();
+    private static boolean stagingFullSync = true;
     private static int stagingItems;
     private static long lastResponse;
     private static long lastRequest;
+
+    private record StackKey(Item item, DataComponentPatch patch) {}
 
     private NearbyContainers() {
     }
@@ -76,21 +87,58 @@ public final class NearbyContainers {
         if (payload.scanId() > currentScanId) {
             currentScanId = payload.scanId();
             staging = new HashMap<>();
+            stagingRemoved = new ArrayList<>();
+            stagingFullSync = payload.fullSync();
             stagingItems = 0;
         }
         for (var entry : payload.containers()) {
             staging.put(entry.pos(), entry.items());
             stagingItems += entry.items().size();
         }
+        if (!payload.removed().isEmpty()) {
+            stagingRemoved.addAll(payload.removed());
+        }
         boolean complete = payload.batchIndex() + 1 >= payload.batchTotal();
         if (complete) {
-            containers = staging;
+            if (stagingFullSync) {
+                containers = staging;
+            } else {
+                Map<BlockPos, List<ItemStack>> merged = new HashMap<>(containers);
+                for (BlockPos removedPos : stagingRemoved) {
+                    merged.remove(removedPos);
+                }
+                merged.putAll(staging);
+                containers = merged;
+            }
+            cachedAllItems = aggregateStacks(containers.values());
             lastResponse = System.currentTimeMillis();
-            LOGGER.debug("Nearby sync received: {} containers, {} items", containers.size(), stagingItems);
+            LOGGER.debug("Nearby sync ({}) received: {} total containers ({} updated, {} removed, {} aggregated types)",
+                    stagingFullSync ? "full" : "delta",
+                    containers.size(), staging.size(), stagingRemoved.size(), cachedAllItems.size());
             staging = new HashMap<>();
+            stagingRemoved = new ArrayList<>();
             stagingItems = 0;
         }
         return complete;
+    }
+
+    private static List<ItemStack> aggregateStacks(Collection<List<ItemStack>> containerItems) {
+        if (containerItems.isEmpty()) return List.of();
+        Map<StackKey, ItemStack> merged = new LinkedHashMap<>();
+        for (List<ItemStack> items : containerItems) {
+            for (ItemStack stack : items) {
+                if (stack == null || stack.isEmpty()) continue;
+                StackKey key = new StackKey(stack.getItem(), stack.getComponentsPatch());
+                ItemStack existing = merged.get(key);
+                if (existing == null) {
+                    merged.put(key, stack.copy());
+                } else {
+                    long total = (long) existing.getCount() + stack.getCount();
+                    existing.setCount((int) Math.min(total, Integer.MAX_VALUE));
+                }
+            }
+        }
+        return Collections.unmodifiableList(new ArrayList<>(merged.values()));
     }
 
     public static Optional<List<ItemStack>> get(BlockPos pos) {
@@ -103,18 +151,30 @@ public final class NearbyContainers {
         return containers;
     }
 
-    /** Items in the synced containers within {@code maxRange} blocks of the player. */
+    /** Pre-aggregated items in synced containers within {@code maxRange} blocks of the player. */
     public static List<ItemStack> itemsWithin(int maxRange) {
-        List<ItemStack> out = new ArrayList<>();
+        if (containers.isEmpty()) return List.of();
+        if (maxRange >= Integer.MAX_VALUE / 2) return cachedAllItems;
         var player = Minecraft.getInstance().player;
-        if (player == null) return out;
-        double rangeSq = maxRange >= Integer.MAX_VALUE / 2 ? Double.MAX_VALUE : (double) maxRange * maxRange;
+        if (player == null) return List.of();
+        double rangeSq = (double) maxRange * maxRange;
         var origin = player.position();
+        Map<StackKey, ItemStack> merged = new LinkedHashMap<>();
         for (var entry : containers.entrySet()) {
             if (entry.getKey().distToCenterSqr(origin) > rangeSq) continue;
-            out.addAll(entry.getValue());
+            for (ItemStack stack : entry.getValue()) {
+                if (stack == null || stack.isEmpty()) continue;
+                StackKey key = new StackKey(stack.getItem(), stack.getComponentsPatch());
+                ItemStack existing = merged.get(key);
+                if (existing == null) {
+                    merged.put(key, stack.copy());
+                } else {
+                    long total = (long) existing.getCount() + stack.getCount();
+                    existing.setCount((int) Math.min(total, Integer.MAX_VALUE));
+                }
+            }
         }
-        return out;
+        return new ArrayList<>(merged.values());
     }
 
     /** Items of containers the memory bank does not know about yet (never opened). */
@@ -127,11 +187,9 @@ public final class NearbyContainers {
         return out;
     }
 
-    /** Every item the server reported around the player, for material counting. */
+    /** Pre-aggregated items the server reported around the player, cached per sync update. */
     public static List<ItemStack> allItems() {
-        List<ItemStack> all = new ArrayList<>();
-        for (List<ItemStack> items : containers.values()) all.addAll(items);
-        return all;
+        return cachedAllItems;
     }
 
     /** Closest synced container holding an item matching {@code wanted} (exact match preferred over shulker fallback). */
@@ -172,7 +230,10 @@ public final class NearbyContainers {
 
     public static void clear() {
         containers = Map.of();
+        cachedAllItems = List.of();
         staging = new HashMap<>();
+        stagingRemoved = new ArrayList<>();
+        stagingFullSync = true;
         stagingItems = 0;
         currentScanId = -1;
         lastResponse = 0;

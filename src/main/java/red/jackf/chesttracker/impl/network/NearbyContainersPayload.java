@@ -14,21 +14,34 @@ import java.util.List;
 /**
  * Server to client: contents of the containers around the player, gathered server side.
  *
- * <p>Large areas are sent in several batches so a warehouse never exceeds the packet size limit:
- * the client collects batches until {@code batchIndex == batchTotal - 1}.</p>
+ * <p>Supports both full snapshots ({@code fullSync == true}) and incremental deltas
+ * ({@code fullSync == false}, carrying only changed/added containers plus removed coordinates).
+ * Large updates are sent in batches; the client applies them when {@code batchIndex == batchTotal - 1}.</p>
  */
-public record NearbyContainersPayload(List<ContainerEntry> containers, int batchIndex, int batchTotal, int scanId)
-        implements CustomPacketPayload {
+public record NearbyContainersPayload(
+        List<ContainerEntry> containers,
+        List<BlockPos> removed,
+        boolean fullSync,
+        int batchIndex,
+        int batchTotal,
+        int scanId
+) implements CustomPacketPayload {
     public static final Type<NearbyContainersPayload> TYPE =
             new Type<>(Identifier.fromNamespaceAndPath("chesttracker", "nearby_containers"));
 
     /** Containers per batch; keeps a single packet well below the network limit. */
     public static final int BATCH_SIZE = 128;
+    /** Removed container coordinates per batch. */
+    public static final int REMOVED_BATCH_SIZE = 1024;
 
     public static final StreamCodec<RegistryFriendlyByteBuf, NearbyContainersPayload> STREAM_CODEC =
             StreamCodec.composite(
                     ContainerEntry.STREAM_CODEC.apply(ByteBufCodecs.list(BATCH_SIZE)),
                     NearbyContainersPayload::containers,
+                    BlockPos.STREAM_CODEC.apply(ByteBufCodecs.list(REMOVED_BATCH_SIZE)),
+                    NearbyContainersPayload::removed,
+                    ByteBufCodecs.BOOL,
+                    NearbyContainersPayload::fullSync,
                     ByteBufCodecs.VAR_INT,
                     NearbyContainersPayload::batchIndex,
                     ByteBufCodecs.VAR_INT,
@@ -39,7 +52,7 @@ public record NearbyContainersPayload(List<ContainerEntry> containers, int batch
             );
 
     public static NearbyContainersPayload single(List<ContainerEntry> containers) {
-        return new NearbyContainersPayload(containers, 0, 1, 0);
+        return new NearbyContainersPayload(containers, List.of(), true, 0, 1, 0);
     }
 
     @Override

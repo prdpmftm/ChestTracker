@@ -10,6 +10,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
 import red.jackf.chesttracker.api.providers.ProviderUtils;
+import red.jackf.chesttracker.impl.config.ChestTrackerConfig;
 import red.jackf.chesttracker.impl.memory.MemoryBankAccessImpl;
 import red.jackf.chesttracker.impl.network.RequestNearbyContainersPayload;
 import red.jackf.chesttracker.impl.server.NearbyContainers;
@@ -19,7 +20,10 @@ import red.jackf.whereisit.client.api.WhereIsItClientPlugin;
 import red.jackf.whereisit.client.api.events.SearchInvoker;
 
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 @Environment(EnvType.CLIENT)
 public class ChestTrackerWhereIsItPlugin implements WhereIsItClientPlugin {
@@ -46,10 +50,28 @@ public class ChestTrackerWhereIsItPlugin implements WhereIsItClientPlugin {
             // never expose hoppers or chest minecarts through search either
             results.removeIf(result -> isHidden(result.pos()));
 
+            // deduplicate by block position so a container present in both caches is highlighted once
+            if (results.size() > 1) {
+                Map<BlockPos, SearchResult> deduped = new LinkedHashMap<>(results.size());
+                for (SearchResult result : results) {
+                    deduped.putIfAbsent(result.pos(), result);
+                }
+                results = new ArrayList<>(deduped.values());
+            }
+
             // If we have no data at all and the server cannot sync (singleplayer / server without
             // the mod), let WhereIsIt run its own search instead of returning an empty result.
             boolean serverCanSync = ClientPlayNetworking.canSend(RequestNearbyContainersPayload.TYPE);
             if (results.isEmpty() && NearbyContainers.entries().isEmpty() && !serverCanSync) return false;
+
+            // cap rendered highlights closest-first to protect FPS in dense storage halls
+            int maxHighlights = ChestTrackerConfig.INSTANCE.instance().rendering.maxHighlights;
+            var player = Minecraft.getInstance().player;
+            if (maxHighlights > 0 && results.size() > maxHighlights && player != null) {
+                var origin = player.position();
+                results.sort(Comparator.comparingDouble(r -> r.pos().distToCenterSqr(origin)));
+                results = new ArrayList<>(results.subList(0, maxHighlights));
+            }
 
             // otherwise handle it locally: WhereIsIt's fallback is a server side brute force scan
             // that would reveal hoppers / minecarts again, and is expensive

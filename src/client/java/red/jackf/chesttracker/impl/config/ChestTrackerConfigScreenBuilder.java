@@ -313,6 +313,28 @@ public class ChestTrackerConfigScreenBuilder {
                                 () -> instance.instance().rendering.nameRange,
                                 i -> instance.instance().rendering.nameRange = i
                         ).build())
+                .option(Option.<Integer>createBuilder()
+                        .name(translatable("chesttracker.config.rendering.maxHighlights"))
+                        .description(OptionDescription.of(translatable("chesttracker.config.rendering.maxHighlights.description")))
+                        .controller(opt -> IntegerSliderControllerBuilder.create(opt)
+                                .range(8, 512)
+                                .step(8))
+                        .binding(
+                                instance.defaults().rendering.maxHighlights,
+                                () -> instance.instance().rendering.maxHighlights,
+                                i -> instance.instance().rendering.maxHighlights = i
+                        ).build())
+                .option(Option.<Integer>createBuilder()
+                        .name(translatable("chesttracker.config.rendering.maxNameLabels"))
+                        .description(OptionDescription.of(translatable("chesttracker.config.rendering.maxNameLabels.description")))
+                        .controller(opt -> IntegerSliderControllerBuilder.create(opt)
+                                .range(8, 256)
+                                .step(8))
+                        .binding(
+                                instance.defaults().rendering.maxNameLabels,
+                                () -> instance.instance().rendering.maxNameLabels,
+                                i -> instance.instance().rendering.maxNameLabels = i
+                        ).build())
                 .option(Option.<Boolean>createBuilder()
                         .name(translatable("chesttracker.config.dev.disableContainerNames"))
                         .controller(opt -> BooleanControllerBuilder.create(opt)

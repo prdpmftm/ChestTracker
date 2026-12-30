@@ -16,7 +16,12 @@ import org.apache.logging.log4j.Logger;
 import red.jackf.chesttracker.impl.network.RemoteTakePayload;
 import red.jackf.chesttracker.impl.network.RemoteTakeResultPayload;
 
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -25,7 +30,8 @@ import java.util.concurrent.ConcurrentHashMap;
  *
  * <p>Everything is decided here: whether the feature is enabled, the caller's permission level,
  * the distance to the container and a per-player cooldown. The client cannot point at a container
- * it cannot reach: the server always picks the closest loaded container that holds the item.</p>
+ * it cannot reach: the server validates every container and tops up across nearby containers in
+ * distance order when the first container does not hold the full requested amount.</p>
  */
 public final class RemoteTakeHandler {
     private static final Logger LOGGER = LogManager.getLogger("chesttracker/server");
@@ -64,28 +70,24 @@ public final class RemoteTakeHandler {
         if (server == null) return;
         // same six-chunk radius as search and nearby sync
         int range = config.remoteTakeMaxRangeBlocks > 0 ? config.remoteTakeMaxRangeBlocks : 6 * 16;
+        int maxPerRequest = config.remoteTakeMaxPerRequest > 0 ? config.remoteTakeMaxPerRequest : MAX_PER_REQUEST;
+        int targetCount = Math.min(wanted.getCount(), maxPerRequest);
 
-        // exact component match first (direct hinted position before full fallback scan)
         BlockPos hintedPos = payload.targetPos().orElse(null);
-        Container found = hintedPos != null ? resolveTargetContainer(player, hintedPos, wanted, range, config, false) : null;
-        if (found == null) {
-            found = findClosestContainer(player, wanted, range, config, false);
+
+        // Exact component match first (direct hinted container, then top up from nearby containers).
+        TakeOutcome outcome = takeAcrossContainers(player, hintedPos, wanted, range, config, false, targetCount);
+        if (!outcome.foundAny()) {
+            // Only fall back to shulker type match when no exact match exists anywhere in range.
+            outcome = takeAcrossContainers(player, hintedPos, wanted, range, config, true, targetCount);
         }
-        boolean shulkerFallback = false;
-        if (found == null) {
-            found = hintedPos != null ? resolveTargetContainer(player, hintedPos, wanted, range, config, true) : null;
-            if (found == null) {
-                found = findClosestContainer(player, wanted, range, config, true);
-            }
-            shulkerFallback = found != null;
-        }
-        if (found == null) {
+
+        if (!outcome.foundAny()) {
             reply(player, false, 0, "missing");
             return;
         }
 
-        int maxPerRequest = config.remoteTakeMaxPerRequest > 0 ? config.remoteTakeMaxPerRequest : MAX_PER_REQUEST;
-        int moved = moveOut(player, found, wanted, shulkerFallback, maxPerRequest);
+        int moved = outcome.moved();
         if (moved > 0) {
             if (config.logRemoteTake) {
                 LOGGER.info("Remote take: {} moved {}x {} (range {})", player.getName().getString(),
@@ -102,11 +104,52 @@ public final class RemoteTakeHandler {
         LAST_TAKE.remove(player);
     }
 
+    private record TakeOutcome(boolean foundAny, int moved) {}
+    private record Candidate(BlockPos pos, Container container, double distSq) {}
+
+    /**
+     * Take up to {@code targetCount} matching items, starting from {@code hintedPos} and topping
+     * up from the closest remaining valid containers within {@code range} if needed.
+     */
+    private static TakeOutcome takeAcrossContainers(ServerPlayer player, BlockPos hintedPos, ItemStack wanted,
+                                                    int range, ServerLimitsConfig config,
+                                                    boolean allowShulkerFallback, int targetCount) {
+        int remaining = targetCount;
+        int totalMoved = 0;
+        boolean foundAny = false;
+        Set<BlockPos> visited = new HashSet<>();
+
+        if (hintedPos != null) {
+            Container hinted = resolveTargetContainer(player, hintedPos, wanted, range, config, allowShulkerFallback);
+            if (hinted != null) {
+                foundAny = true;
+                visited.add(hintedPos);
+                int moved = moveOut(player, hinted, wanted, allowShulkerFallback, remaining);
+                totalMoved += moved;
+                remaining -= moved;
+            }
+        }
+
+        if (remaining > 0) {
+            List<Candidate> others = findMatchingContainers(player, wanted, range, config, allowShulkerFallback, visited);
+            for (Candidate candidate : others) {
+                if (remaining <= 0) break;
+                foundAny = true;
+                int moved = moveOut(player, candidate.container(), wanted, allowShulkerFallback, remaining);
+                totalMoved += moved;
+                remaining -= moved;
+            }
+        }
+
+        return new TakeOutcome(foundAny, totalMoved);
+    }
+
     /** Direct lookup of a client-hinted container position with full range/chunk/permission/blacklist validation. */
     private static Container resolveTargetContainer(ServerPlayer player, BlockPos pos, ItemStack wanted, int range,
                                                     ServerLimitsConfig config, boolean allowShulkerFallback) {
         double rangeSq = (double) range * range;
         if (pos.distSqr(player.blockPosition()) > rangeSq) return null;
+        if (!player.level().hasChunk(pos.getX() >> 4, pos.getZ() >> 4)) return null;
         LevelChunk chunk = player.level().getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4);
         if (chunk == null) return null;
         BlockEntity blockEntity = chunk.getBlockEntities().get(pos);
@@ -114,9 +157,10 @@ public final class RemoteTakeHandler {
         return validateTarget(player, blockEntity, wanted, config, allowShulkerFallback);
     }
 
-    /** Closest loaded container, within {@code range} blocks, that still holds the requested item. */
-    private static Container findClosestContainer(ServerPlayer player, ItemStack wanted, int range,
-                                                  ServerLimitsConfig config, boolean allowShulkerFallback) {
+    /** All valid loaded containers within {@code range} blocks holding the requested item, sorted closest-first. */
+    private static List<Candidate> findMatchingContainers(ServerPlayer player, ItemStack wanted, int range,
+                                                          ServerLimitsConfig config, boolean allowShulkerFallback,
+                                                          Set<BlockPos> exclude) {
         ServerLevel level = player.level();
         BlockPos center = player.blockPosition();
         double rangeSq = (double) range * range;
@@ -124,25 +168,28 @@ public final class RemoteTakeHandler {
         int centerChunkX = center.getX() >> 4;
         int centerChunkZ = center.getZ() >> 4;
 
-        Container best = null;
-        double bestDist = Double.MAX_VALUE;
+        List<Candidate> candidates = new ArrayList<>();
 
         for (int dx = -chunkRadius; dx <= chunkRadius; dx++) {
             for (int dz = -chunkRadius; dz <= chunkRadius; dz++) {
-                LevelChunk chunk = level.getChunkSource().getChunkNow(centerChunkX + dx, centerChunkZ + dz);
+                int cx = centerChunkX + dx;
+                int cz = centerChunkZ + dz;
+                if (!level.hasChunk(cx, cz)) continue;
+                LevelChunk chunk = level.getChunkSource().getChunkNow(cx, cz);
                 if (chunk == null) continue;
                 for (BlockEntity blockEntity : chunk.getBlockEntities().values()) {
                     BlockPos pos = blockEntity.getBlockPos();
+                    if (exclude.contains(pos)) continue;
                     double dist = pos.distSqr(center);
-                    if (dist > rangeSq || dist >= bestDist) continue;
+                    if (dist > rangeSq) continue;
                     Container container = validateTarget(player, blockEntity, wanted, config, allowShulkerFallback);
                     if (container == null) continue;
-                    best = container;
-                    bestDist = dist;
+                    candidates.add(new Candidate(pos, container, dist));
                 }
             }
         }
-        return best;
+        candidates.sort(Comparator.comparingDouble(Candidate::distSq));
+        return candidates;
     }
 
     private static Container validateTarget(ServerPlayer player, BlockEntity blockEntity, ItemStack wanted,

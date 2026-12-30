@@ -100,6 +100,12 @@ public class ChestTrackerConfig {
     public static class Rendering {
         @SerialEntry(comment = "Name Render Range. Range: [4, 24] blocks")
         public int nameRange = 12;
+
+        @SerialEntry(comment = "Maximum number of search highlights rendered at once, sorted closest-first. Range: [8, 512]")
+        public int maxHighlights = 64;
+
+        @SerialEntry(comment = "Maximum number of in-world container name labels rendered at once, sorted closest-first. Range: [8, 256]")
+        public int maxNameLabels = 64;
     }
 
     public static class Debug {
@@ -153,6 +159,8 @@ public class ChestTrackerConfig {
         this.gui.gridHeight = Mth.clamp(this.gui.gridHeight, GuiConstants.MIN_GRID_ROWS, GuiConstants.MAX_GRID_HEIGHT);
         this.gui.itemListTextScale = Mth.clamp(this.gui.itemListTextScale, -6, 0);
         this.rendering.nameRange = Mth.clamp(this.rendering.nameRange, 4, 24);
+        this.rendering.maxHighlights = Mth.clamp(this.rendering.maxHighlights, 8, 512);
+        this.rendering.maxNameLabels = Mth.clamp(this.rendering.maxNameLabels, 8, 256);
         if (this.storage.storageBackend == null) this.storage.storageBackend = Type.NBT;
     }
 }
