@@ -1,11 +1,13 @@
 package red.jackf.chesttracker.impl.server;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.component.DataComponentPatch;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.Container;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
@@ -14,15 +16,20 @@ import net.minecraft.world.level.chunk.LevelChunk;
 import red.jackf.chesttracker.impl.network.NearbyContainersPayload;
 
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Incremental nearby-container scan. Instead of walking every chunk in one tick (which freezes
- * the server in a warehouse), the job reads a few chunks per tick and reports when it is done.
+ * the server in a warehouse), the job reads a few already-loaded chunks per tick, merges
+ * identical stacks inside each container to slim down network payloads, and tracks per-container
+ * hashes for incremental delta syncing.
  */
 public final class NearbyScanJob {
-    /** Chunks read per tick; keeps a large scan from stalling the server. */
-    private static final int CHUNKS_PER_TICK = 4;
+    /** Default chunks read per tick; keeps a large scan from stalling the server. */
+    public static final int DEFAULT_CHUNKS_PER_TICK = 4;
 
     private final ServerPlayer player;
     private final ServerLevel level;
@@ -32,8 +39,10 @@ public final class NearbyScanJob {
     private final ChunkPos centerChunk;
     private final int side;
     private final int totalChunks;
+    private final int chunksPerTick;
 
     private final List<NearbyContainersPayload.ContainerEntry> entries = new ArrayList<>();
+    private final Map<BlockPos, Long> containerHashes = new HashMap<>();
     private int itemCount;
     private long xorHash;
     private long sumHash;
@@ -41,6 +50,10 @@ public final class NearbyScanJob {
     private int index;
 
     public NearbyScanJob(ServerPlayer player, int radiusBlocks) {
+        this(player, radiusBlocks, DEFAULT_CHUNKS_PER_TICK);
+    }
+
+    public NearbyScanJob(ServerPlayer player, int radiusBlocks, int chunksPerTick) {
         this.player = player;
         this.level = player.level();
         this.center = player.blockPosition();
@@ -49,11 +62,12 @@ public final class NearbyScanJob {
         this.centerChunk = new ChunkPos(center);
         this.side = chunkRadius * 2 + 1;
         this.totalChunks = side * side;
+        this.chunksPerTick = Math.max(1, Math.min(chunksPerTick, 64));
     }
 
     /** Read the next slice; returns true when the scan is finished. */
     public boolean tick() {
-        int end = Math.min(index + CHUNKS_PER_TICK, totalChunks);
+        int end = Math.min(index + chunksPerTick, totalChunks);
         while (index < end) {
             int dx = (index % side) - chunkRadius;
             int dz = (index / side) - chunkRadius;
@@ -64,6 +78,8 @@ public final class NearbyScanJob {
     }
 
     private void scanChunk(int chunkX, int chunkZ) {
+        // Strictly inspect already-loaded chunks only; never trigger synchronous chunk loading.
+        if (!level.hasChunk(chunkX, chunkZ)) return;
         LevelChunk chunk = level.getChunkSource().getChunkNow(chunkX, chunkZ);
         if (chunk == null) return;
 
@@ -73,23 +89,39 @@ public final class NearbyScanJob {
             BlockPos pos = blockEntity.getBlockPos();
             if (pos.distSqr(center) > radiusSq) continue;
 
-            List<ItemStack> items = new ArrayList<>();
-            for (int i = 0; i < container.getContainerSize(); i++) {
+            // Merge identical (item + components) stacks inside each container and skip empty ones
+            // without allocating collections for empty containers.
+            Map<StackKey, ItemStack> merged = null;
+            int size = container.getContainerSize();
+            for (int i = 0; i < size; i++) {
                 ItemStack stack = container.getItem(i);
-                if (stack != null && !stack.isEmpty()) items.add(stack.copy());
+                if (stack == null || stack.isEmpty()) continue;
+                if (merged == null) merged = new LinkedHashMap<>();
+                StackKey key = new StackKey(stack.getItem(), stack.getComponentsPatch());
+                ItemStack existing = merged.get(key);
+                if (existing == null) {
+                    merged.put(key, stack.copy());
+                } else {
+                    long total = (long) existing.getCount() + stack.getCount();
+                    existing.setCount((int) Math.min(total, Integer.MAX_VALUE));
+                }
             }
-            if (items.isEmpty()) continue;
+            if (merged == null || merged.isEmpty()) continue;
 
+            List<ItemStack> items = new ArrayList<>(merged.values());
             BlockPos immutablePos = pos.immutable();
             entries.add(new NearbyContainersPayload.ContainerEntry(immutablePos, items));
             itemCount += items.size();
 
             long entryHash = hashEntry(immutablePos, items);
+            containerHashes.put(immutablePos, entryHash);
             xorHash ^= entryHash;
             sumHash += entryHash;
             mixHash += mix64(entryHash ^ 0xD1B54A32D192ED03L);
         }
     }
+
+    private record StackKey(Item item, DataComponentPatch patch) {}
 
     private static long hashEntry(BlockPos pos, List<ItemStack> items) {
         long h = mix64(pos.asLong() ^ 0x9E3779B97F4A7C15L);
@@ -120,6 +152,11 @@ public final class NearbyScanJob {
 
     public List<NearbyContainersPayload.ContainerEntry> results() {
         return entries;
+    }
+
+    /** Per-container content hashes for computing incremental deltas against the previous sync. */
+    public Map<BlockPos, Long> containerHashes() {
+        return containerHashes;
     }
 
     /** Order-independent summary of the scanned containers and items, used to skip redundant syncs. */

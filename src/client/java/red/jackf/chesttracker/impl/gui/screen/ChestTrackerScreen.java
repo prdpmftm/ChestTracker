@@ -69,6 +69,10 @@ public class ChestTrackerScreen extends Screen {
     private int menuHeight;
     // borrowed from creative screen, pressing `t` to focus search also triggers an input on charTyped
     private boolean ignoreTextInput = false;
+    private static final long SEARCH_DEBOUNCE_MS = 120L;
+    @Nullable
+    private String pendingSearch = null;
+    private long pendingSearchAt = 0L;
     private EditBox search;
     private ItemListWidget itemList;
     @Nullable
@@ -88,8 +92,18 @@ public class ChestTrackerScreen extends Screen {
     @Override
     public void tick() {
         super.tick();
+        if (this.pendingSearch != null && System.currentTimeMillis() >= this.pendingSearchAt) {
+            String query = this.pendingSearch;
+            this.pendingSearch = null;
+            filter(query);
+        }
         // keep the synced container data fresh while the screen stays open
         NearbyContainers.requestIfNeeded();
+    }
+
+    private void scheduleFilter(String text) {
+        this.pendingSearch = text;
+        this.pendingSearchAt = System.currentTimeMillis() + SEARCH_DEBOUNCE_MS;
     }
 
     @Override
@@ -146,7 +160,7 @@ public class ChestTrackerScreen extends Screen {
                     12,
                     this.search,
                     () -> items,
-                    this::filter
+                    this::scheduleFilter
             ));
         } else {
             this.search = addRenderableWidget(new CustomEditBox(
@@ -159,7 +173,7 @@ public class ChestTrackerScreen extends Screen {
                     CustomEditBox.SEARCH_MESSAGE
             ));
             this.search.setHint(CustomEditBox.SEARCH_MESSAGE);
-            this.search.setResponder(this::filter);
+            this.search.setResponder(this::scheduleFilter);
         }
         this.search.setTextColor(TextColours.getTextColour());
         this.search.setBordered(false);
@@ -329,6 +343,7 @@ public class ChestTrackerScreen extends Screen {
             this.items = extras.isEmpty() ? counted
                     : mergeStacks(counted, extras).stream().sorted(itemSort.sort).toList();
 
+            this.pendingSearch = null;
             filter(this.search.getValue());
             red.jackf.chesttracker.impl.ChestTracker.LOGGER.debug(
                     "Item list: counted={} extras={} synced={} types={}",
@@ -336,23 +351,32 @@ public class ChestTrackerScreen extends Screen {
         });
     }
 
+    private record MergeKey(net.minecraft.world.item.Item item, net.minecraft.core.component.DataComponentPatch patch) {}
 
-    /** Merge two stack lists, combining stacks that are the same item with the same components. */
+    /** Merge two stack lists in O(N+M), combining stacks with the same item and components. */
     private static List<net.minecraft.world.item.ItemStack> mergeStacks(List<net.minecraft.world.item.ItemStack> first, List<net.minecraft.world.item.ItemStack> second) {
-        List<net.minecraft.world.item.ItemStack> out = new ArrayList<>(first.size() + second.size());
-        for (var stack : first) out.add(stack.copy());
-        for (var stack : second) {
-            boolean merged = false;
-            for (var existing : out) {
-                if (net.minecraft.world.item.ItemStack.isSameItemSameComponents(existing, stack)) {
-                    existing.grow(stack.getCount());
-                    merged = true;
-                    break;
-                }
+        Map<MergeKey, net.minecraft.world.item.ItemStack> merged = new java.util.LinkedHashMap<>(first.size() + second.size());
+        for (var stack : first) {
+            MergeKey key = new MergeKey(stack.getItem(), stack.getComponentsPatch());
+            var existing = merged.get(key);
+            if (existing == null) {
+                merged.put(key, stack.copy());
+            } else {
+                long total = (long) existing.getCount() + stack.getCount();
+                existing.setCount((int) Math.min(total, Integer.MAX_VALUE));
             }
-            if (!merged) out.add(stack.copy());
         }
-        return out;
+        for (var stack : second) {
+            MergeKey key = new MergeKey(stack.getItem(), stack.getComponentsPatch());
+            var existing = merged.get(key);
+            if (existing == null) {
+                merged.put(key, stack.copy());
+            } else {
+                long total = (long) existing.getCount() + stack.getCount();
+                existing.setCount((int) Math.min(total, Integer.MAX_VALUE));
+            }
+        }
+        return new ArrayList<>(merged.values());
     }
 
     /** Called when the server sent fresh nearby container contents. */

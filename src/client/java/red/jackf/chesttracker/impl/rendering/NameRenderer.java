@@ -62,22 +62,30 @@ public class NameRenderer {
                     .orElse(null);
         }
 
-        if (bank.getMetadata().getCompatibilitySettings().nameRenderMode == NameRenderMode.FULL) {
+        if (bank.getMetadata().getCompatibilitySettings().nameRenderMode == NameRenderMode.FULL && MC.player != null) {
             Map<BlockPos, Memory> named = key.getNamedMemories();
-            int maxRangeSq = ChestTrackerConfig.INSTANCE.instance().rendering.nameRange *
-                    ChestTrackerConfig.INSTANCE.instance().rendering.nameRange;
+            var renderConfig = ChestTrackerConfig.INSTANCE.instance().rendering;
+            int maxRangeSq = renderConfig.nameRange * renderConfig.nameRange;
             Set<BlockPos> alreadyRendering = RenderUtils.getCurrentlyRenderedWithNames();
+            Vec3 origin = MC.player.position();
 
             for (var entry : named.entrySet()) {
                 if (entry.getValue() == focused) continue;
                 if (alreadyRendering.contains(entry.getKey())) continue;
-                if (entry.getKey().distToCenterSqr(MC.player.position()) < maxRangeSq) {
+                if (entry.getKey().distToCenterSqr(origin) < maxRangeSq) {
                     Component name = entry.getValue().renderName();
                     if (name != null && !isBlockedLabel(name)) {
                         Vec3 pos = entry.getValue().getCenterPosition().add(0, 1, 0);
                         scheduledLabels.add(new ScheduledLabel(pos, name, false));
                     }
                 }
+            }
+
+            int maxLabels = renderConfig.maxNameLabels;
+            int nonFocusedCap = focused != null ? Math.max(0, maxLabels - 1) : maxLabels;
+            if (maxLabels > 0 && scheduledLabels.size() > nonFocusedCap) {
+                scheduledLabels.sort(Comparator.comparingDouble(label -> origin.distanceToSqr(label.position)));
+                scheduledLabels.subList(nonFocusedCap, scheduledLabels.size()).clear();
             }
         }
 

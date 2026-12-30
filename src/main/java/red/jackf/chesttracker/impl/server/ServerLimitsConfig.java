@@ -46,6 +46,10 @@ public final class ServerLimitsConfig {
     public int nearbyContainerSyncPermissionLevel = 0;
     /** Minimum time between two scans for the same player, in milliseconds. */
     public int nearbyContainerScanCooldownMs = 500;
+    /** Maximum number of nearby container scans running concurrently across all players (extras are queued). */
+    public int nearbyContainerMaxConcurrentScans = 2;
+    /** Number of chunks scanned per server tick for each running scan job. */
+    public int nearbyContainerChunksPerTick = 4;
     /** Log every nearby-container sync batch summary at INFO level (DEBUG when false). */
     public boolean logNearbyContainerSync = false;
 
