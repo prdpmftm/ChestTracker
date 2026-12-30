@@ -51,31 +51,32 @@ public class ChestTrackerWhereIsItPlugin implements WhereIsItClientPlugin {
             results.removeIf(result -> isHidden(result.pos()));
 
             // deduplicate by block position so a container present in both caches is highlighted once
-            if (results.size() > 1) {
-                Map<BlockPos, SearchResult> deduped = new LinkedHashMap<>(results.size());
-                for (SearchResult result : results) {
+            List<SearchResult> output = results;
+            if (output.size() > 1) {
+                Map<BlockPos, SearchResult> deduped = new LinkedHashMap<>(output.size());
+                for (SearchResult result : output) {
                     deduped.putIfAbsent(result.pos(), result);
                 }
-                results = new ArrayList<>(deduped.values());
+                output = new ArrayList<>(deduped.values());
             }
 
             // If we have no data at all and the server cannot sync (singleplayer / server without
             // the mod), let WhereIsIt run its own search instead of returning an empty result.
             boolean serverCanSync = ClientPlayNetworking.canSend(RequestNearbyContainersPayload.TYPE);
-            if (results.isEmpty() && NearbyContainers.entries().isEmpty() && !serverCanSync) return false;
+            if (output.isEmpty() && NearbyContainers.entries().isEmpty() && !serverCanSync) return false;
 
             // cap rendered highlights closest-first to protect FPS in dense storage halls
             int maxHighlights = ChestTrackerConfig.INSTANCE.instance().rendering.maxHighlights;
             var player = Minecraft.getInstance().player;
-            if (maxHighlights > 0 && results.size() > maxHighlights && player != null) {
+            if (maxHighlights > 0 && output.size() > maxHighlights && player != null) {
                 var origin = player.position();
-                results.sort(Comparator.comparingDouble(r -> r.pos().distToCenterSqr(origin)));
-                results = new ArrayList<>(results.subList(0, maxHighlights));
+                output.sort(Comparator.comparingDouble(r -> r.pos().distToCenterSqr(origin)));
+                output = new ArrayList<>(output.subList(0, maxHighlights));
             }
 
             // otherwise handle it locally: WhereIsIt's fallback is a server side brute force scan
             // that would reveal hoppers / minecarts again, and is expensive
-            resultConsumer.accept(results);
+            resultConsumer.accept(output);
             return true;
         });
     }
