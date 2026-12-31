@@ -204,6 +204,8 @@
   "chesttracker.remote_take.fail.missing": "附近容器里没有这个物品",
   "chesttracker.remote_take.fail.full": "背包已满",
   "chesttracker.remote_take.fail.unknown": "远程取物失败",
+  "chesttracker.remote_take.tooltip.available": "可远程拿取: %s",
+  "chesttracker.remote_take.tooltip.none": "可远程拿取: 0（不在取物选区内）",
   "chesttracker.jade.recorded": "已记录",
   "chesttracker.jade.nearby": "附近（服务器同步）",
   "chesttracker.litematica.search": "搜索",

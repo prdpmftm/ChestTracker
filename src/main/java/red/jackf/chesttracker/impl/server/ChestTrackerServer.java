@@ -1,5 +1,8 @@
 package red.jackf.chesttracker.impl.server;
 
+import com.mojang.brigadier.arguments.IntegerArgumentType;
+import com.mojang.brigadier.arguments.StringArgumentType;
+import com.mojang.brigadier.context.CommandContext;
 import net.fabricmc.api.EnvType;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
@@ -11,17 +14,21 @@ import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
+import net.minecraft.commands.SharedSuggestionProvider;
+import net.minecraft.commands.arguments.coordinates.BlockPosArgument;
+import net.minecraft.commands.arguments.item.ItemArgument;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.permissions.Permissions;
+import net.minecraft.world.item.ItemStack;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import red.jackf.chesttracker.impl.network.NearbyContainersPayload;
-import red.jackf.chesttracker.impl.network.RemoteTakePayload;
-import red.jackf.chesttracker.impl.network.RemoteTakeResultPayload;
+import red.jackf.chesttracker.impl.network.RemoteTakeAreasPayload;
 import red.jackf.chesttracker.impl.network.RequestNearbyContainersPayload;
 import red.jackf.chesttracker.impl.network.ServerLimitsPayload;
 
@@ -36,8 +43,9 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Server side entrypoint. Sends the search limits to clients and keeps subscribed clients up
- * to date with the contents of the containers around them.
+ * Server side entrypoint. Sends search limits, manages incremental nearby-container syncing,
+ * registers OP-only {@code /chesttracker} commands ({@code reload}, {@code take}, {@code area}),
+ * and syncs marked take-area boundaries exclusively to OP level 2+ clients.
  */
 public class ChestTrackerServer implements ModInitializer {
     private static final Logger LOGGER = LogManager.getLogger("chesttracker/server");
@@ -51,9 +59,12 @@ public class ChestTrackerServer implements ModInitializer {
     private static final Set<UUID> QUEUED_PLAYERS = new HashSet<>();
     /** Snapshot state last sent to each player; enables unchanged skips and incremental deltas. */
     private static final Map<UUID, LastSyncState> LAST_SYNC = new ConcurrentHashMap<>();
+    /** Tracks each player's last known OP remote-take eligibility so /op and /deop sync immediately. */
+    private static final Map<UUID, Boolean> LAST_OP_STATUS = new HashMap<>();
     /** Global budget so many players asking at once cannot flood the server with scans. */
     private static final long GLOBAL_SCAN_INTERVAL_MS = 50;
     private static long lastGlobalScan = 0;
+    private static int opCheckTickCounter = 0;
 
     private record LastSyncState(NearbyScanJob.SyncFingerprint fingerprint, Map<BlockPos, Long> containerHashes) {}
 
@@ -62,39 +73,18 @@ public class ChestTrackerServer implements ModInitializer {
         // registered in the common initializer so both sides know the packet types
         PayloadTypeRegistry.playS2C().register(ServerLimitsPayload.TYPE, ServerLimitsPayload.STREAM_CODEC);
         PayloadTypeRegistry.playS2C().register(NearbyContainersPayload.TYPE, NearbyContainersPayload.STREAM_CODEC);
+        PayloadTypeRegistry.playS2C().register(RemoteTakeAreasPayload.TYPE, RemoteTakeAreasPayload.STREAM_CODEC);
         PayloadTypeRegistry.playC2S().register(RequestNearbyContainersPayload.TYPE, RequestNearbyContainersPayload.STREAM_CODEC);
-        PayloadTypeRegistry.playS2C().register(RemoteTakeResultPayload.TYPE, RemoteTakeResultPayload.STREAM_CODEC);
-        PayloadTypeRegistry.playC2S().register(RemoteTakePayload.TYPE, RemoteTakePayload.STREAM_CODEC);
 
         if (FabricLoader.getInstance().getEnvironmentType() != EnvType.SERVER) return;
 
         ServerLimitsConfig.load();
+        RemoteTakeAreaManager.load();
 
-        // /chesttracker reload (OP level 2+ or console) to hot-reload chesttracker-server.json
-        CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) ->
-                dispatcher.register(Commands.literal("chesttracker")
-                        .requires(source -> source.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER))
-                        .then(Commands.literal("reload").executes(ctx -> {
-                            ServerLimitsConfig.load();
-                            MinecraftServer server = ctx.getSource().getServer();
-                            sendLimitsToAll(server);
-                            ServerLimitsConfig cfg = ServerLimitsConfig.get();
-                            ctx.getSource().sendSuccess(() -> Component.literal(String.format(
-                                    "Chest Tracker config reloaded (sync=%s, cooldown=%dms, concurrent=%d, chunks/tick=%d, remoteTake=%s, maxTake=%d, logSync=%s, logTake=%s)",
-                                    cfg.nearbyContainerSyncEnabled,
-                                    cfg.nearbyContainerScanCooldownMs,
-                                    cfg.nearbyContainerMaxConcurrentScans,
-                                    cfg.nearbyContainerChunksPerTick,
-                                    cfg.remoteTakeEnabled,
-                                    cfg.remoteTakeMaxPerRequest,
-                                    cfg.logNearbyContainerSync,
-                                    cfg.logRemoteTake)), true);
-                            return 1;
-                        }))));
+        registerCommands();
 
         ServerLifecycleEvents.SERVER_STARTED.register(server -> {
             ServerLimitsConfig config = ServerLimitsConfig.get();
-            // fixed six-chunk radius, independent of the view distance
             int chunks = config.enabled ? 6 : 0;
             if (chunks <= 0) {
                 LOGGER.info("Chest Tracker limits disabled; clients keep their own ranges");
@@ -104,19 +94,32 @@ public class ChestTrackerServer implements ModInitializer {
             }
         });
 
-        ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> sendLimits(handler.player));
+        ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> {
+            ServerPlayer player = handler.player;
+            sendLimits(player);
+            boolean canTake = hasRemoteTakePermission(player, ServerLimitsConfig.get());
+            LAST_OP_STATUS.put(player.getUUID(), canTake);
+            // Only OP 2+ players receive marked take-area boundaries; non-OP players never receive them.
+            if (canTake) {
+                syncTakeAreasToPlayer(player, true);
+            }
+        });
 
         // nearby scans are spread over ticks instead of running in one blocking pass
-        ServerTickEvents.END_SERVER_TICK.register(ChestTrackerServer::tickScans);
+        ServerTickEvents.END_SERVER_TICK.register(server -> {
+            tickScans(server);
+            if (++opCheckTickCounter >= 20) {
+                opCheckTickCounter = 0;
+                checkOpStatusChanges(server);
+            }
+        });
 
-        // subscribing also serves as an immediate refresh request; periodic push keeps it live
         ServerPlayNetworking.registerGlobalReceiver(RequestNearbyContainersPayload.TYPE, (payload, context) -> {
             ServerPlayer player = context.player();
             ServerLimitsConfig config = ServerLimitsConfig.get();
 
             // never trust the client: the feature can be disabled and gated to operators
             if (!config.nearbyContainerSyncEnabled) return;
-            // use the real permission level: isOp() would let a level-1 op pass a level-4 gate
             if (config.nearbyContainerSyncPermissionLevel > 0
                     && !hasPermissionLevel(player, config.nearbyContainerSyncPermissionLevel)) return;
 
@@ -127,7 +130,6 @@ public class ChestTrackerServer implements ModInitializer {
             LAST_SCAN.put(player.getUUID(), now);
 
             context.server().execute(() -> {
-                // global rate limit, checked on the server thread
                 long tickNow = System.currentTimeMillis();
                 if (tickNow - lastGlobalScan < GLOBAL_SCAN_INTERVAL_MS) return;
                 lastGlobalScan = tickNow;
@@ -135,15 +137,14 @@ public class ChestTrackerServer implements ModInitializer {
             });
         });
 
-        // experimental remote take; RemoteTakeHandler validates config, permission, range and cooldown
-        ServerPlayNetworking.registerGlobalReceiver(RemoteTakePayload.TYPE, (payload, context) ->
-                context.server().execute(() -> RemoteTakeHandler.handle(context.player(), payload)));
-
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
             UUID uuid = handler.player.getUUID();
             LAST_SCAN.remove(uuid);
+            LAST_OP_STATUS.remove(uuid);
             forgetScanState(uuid);
             RemoteTakeHandler.forget(uuid);
+            // Only clear this player's temporary pos1/pos2 selection; saved areas remain shared.
+            RemoteTakeAreaManager.clearSelection(uuid);
         });
 
         // clients clear their nearby cache on dimension change, so drop the remembered snapshot too
@@ -153,12 +154,266 @@ public class ChestTrackerServer implements ModInitializer {
         ServerPlayerEvents.AFTER_RESPAWN.register((oldPlayer, newPlayer, alive) ->
                 forgetScanState(newPlayer.getUUID()));
 
-        // pick up config changes made before /reload
+        // pick up config and take-area changes made before /reload
         ServerLifecycleEvents.END_DATA_PACK_RELOAD.register((server, resourceManager, success) -> {
             if (!success) return;
             ServerLimitsConfig.load();
-            for (ServerPlayer player : server.getPlayerList().getPlayers()) sendLimits(player);
+            RemoteTakeAreaManager.load();
+            sendLimitsToAll(server);
+            syncTakeAreasToAll(server);
         });
+    }
+
+    private static void registerCommands() {
+        CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) -> {
+            var root = Commands.literal("chesttracker")
+                    .requires(source -> source.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER));
+
+            // /chesttracker reload
+            root.then(Commands.literal("reload")
+                    .requires(source -> source.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER))
+                    .executes(ctx -> {
+                        if (!requireOp(ctx.getSource())) return 0;
+                        ServerLimitsConfig.load();
+                        RemoteTakeAreaManager.load();
+                        MinecraftServer server = ctx.getSource().getServer();
+                        sendLimitsToAll(server);
+                        syncTakeAreasToAll(server);
+                        ServerLimitsConfig cfg = ServerLimitsConfig.get();
+                        ctx.getSource().sendSuccess(() -> Component.literal(String.format(
+                                "Chest Tracker config reloaded (sync=%s, cooldown=%dms, concurrent=%d, chunks/tick=%d, remoteTake=%s, op>=%d, areas=%d, logSync=%s, logTake=%s)",
+                                cfg.nearbyContainerSyncEnabled,
+                                cfg.nearbyContainerScanCooldownMs,
+                                cfg.nearbyContainerMaxConcurrentScans,
+                                cfg.nearbyContainerChunksPerTick,
+                                cfg.remoteTakeEnabled,
+                                Math.max(2, cfg.remoteTakePermissionLevel),
+                                RemoteTakeAreaManager.listAreas().size(),
+                                cfg.logNearbyContainerSync,
+                                cfg.logRemoteTake)), true);
+                        return 1;
+                    }));
+
+            // /chesttracker take <item> [count] [x y z] [slot]
+            root.then(Commands.literal("take")
+                    .requires(source -> source.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER))
+                    .then(Commands.argument("item", ItemArgument.item(registryAccess))
+                            .executes(ctx -> executeTake(ctx, 1, null, -1))
+                            .then(Commands.argument("count", IntegerArgumentType.integer(1))
+                                    .executes(ctx -> executeTake(ctx, IntegerArgumentType.getInteger(ctx, "count"), null, -1))
+                                    .then(Commands.argument("pos", BlockPosArgument.blockPos())
+                                            .executes(ctx -> executeTake(
+                                                    ctx,
+                                                    IntegerArgumentType.getInteger(ctx, "count"),
+                                                    BlockPosArgument.getBlockPos(ctx, "pos"),
+                                                    -1))
+                                            .then(Commands.argument("slot", IntegerArgumentType.integer(0, 4095))
+                                                    .executes(ctx -> executeTake(
+                                                            ctx,
+                                                            IntegerArgumentType.getInteger(ctx, "count"),
+                                                            BlockPosArgument.getBlockPos(ctx, "pos"),
+                                                            IntegerArgumentType.getInteger(ctx, "slot"))))))));
+
+            // /chesttracker area ...
+            var area = Commands.literal("area")
+                    .requires(source -> source.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER));
+
+            area.then(Commands.literal("pos1")
+                    .executes(ctx -> executePos1(ctx.getSource(), null))
+                    .then(Commands.argument("pos", BlockPosArgument.blockPos())
+                            .executes(ctx -> executePos1(ctx.getSource(), BlockPosArgument.getBlockPos(ctx, "pos")))));
+
+            area.then(Commands.literal("pos2")
+                    .executes(ctx -> executePos2(ctx.getSource(), null))
+                    .then(Commands.argument("pos", BlockPosArgument.blockPos())
+                            .executes(ctx -> executePos2(ctx.getSource(), BlockPosArgument.getBlockPos(ctx, "pos")))));
+
+            area.then(Commands.literal("add")
+                    .then(Commands.argument("name", StringArgumentType.word())
+                            .executes(ctx -> executeAreaAdd(ctx.getSource(), StringArgumentType.getString(ctx, "name")))));
+
+            area.then(Commands.literal("point")
+                    .then(Commands.argument("name", StringArgumentType.word())
+                            .executes(ctx -> executeAreaPoint(ctx.getSource(), StringArgumentType.getString(ctx, "name"), null))
+                            .then(Commands.argument("pos", BlockPosArgument.blockPos())
+                                    .executes(ctx -> executeAreaPoint(
+                                            ctx.getSource(),
+                                            StringArgumentType.getString(ctx, "name"),
+                                            BlockPosArgument.getBlockPos(ctx, "pos"))))));
+
+            area.then(Commands.literal("list")
+                    .executes(ctx -> executeAreaList(ctx.getSource())));
+
+            area.then(Commands.literal("remove")
+                    .then(Commands.argument("name", StringArgumentType.word())
+                            .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(RemoteTakeAreaManager.areaNames(), builder))
+                            .executes(ctx -> executeAreaRemove(ctx.getSource(), StringArgumentType.getString(ctx, "name")))));
+
+            area.then(Commands.literal("clear")
+                    .executes(ctx -> executeAreaClear(ctx.getSource())));
+
+            root.then(area);
+            dispatcher.register(root);
+        });
+    }
+
+    private static boolean requireOp(CommandSourceStack source) {
+        if (source.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER)) return true;
+        source.sendFailure(Component.literal("无权限：该指令仅限 OP（等级 >= 2）使用"));
+        return false;
+    }
+
+    private static int executeTake(CommandContext<CommandSourceStack> ctx, int count, BlockPos pos, int slot) {
+        CommandSourceStack source = ctx.getSource();
+        if (!requireOp(source)) return 0;
+        try {
+            ItemStack wanted = ItemArgument.getItem(ctx, "item").createItemStack(1, false);
+            return RemoteTakeHandler.handleCommand(source, wanted, count, pos, slot);
+        } catch (Exception e) {
+            source.sendFailure(Component.literal("物品参数解析失败: " + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int executePos1(CommandSourceStack source, BlockPos explicitPos) {
+        if (!requireOp(source)) return 0;
+        if (!(source.getEntity() instanceof ServerPlayer player)) {
+            source.sendFailure(Component.literal("该指令只能由玩家执行"));
+            return 0;
+        }
+        BlockPos pos = explicitPos != null ? explicitPos : player.blockPosition();
+        var result = RemoteTakeAreaManager.setPos1(player, pos);
+        if (result.success()) {
+            source.sendSuccess(() -> Component.literal(result.message()), false);
+            return 1;
+        }
+        source.sendFailure(Component.literal(result.message()));
+        return 0;
+    }
+
+    private static int executePos2(CommandSourceStack source, BlockPos explicitPos) {
+        if (!requireOp(source)) return 0;
+        if (!(source.getEntity() instanceof ServerPlayer player)) {
+            source.sendFailure(Component.literal("该指令只能由玩家执行"));
+            return 0;
+        }
+        BlockPos pos = explicitPos != null ? explicitPos : player.blockPosition();
+        var result = RemoteTakeAreaManager.setPos2(player, pos);
+        if (result.success()) {
+            source.sendSuccess(() -> Component.literal(result.message()), false);
+            return 1;
+        }
+        source.sendFailure(Component.literal(result.message()));
+        return 0;
+    }
+
+    private static int executeAreaAdd(CommandSourceStack source, String name) {
+        if (!requireOp(source)) return 0;
+        if (!(source.getEntity() instanceof ServerPlayer player)) {
+            source.sendFailure(Component.literal("该指令只能由玩家执行"));
+            return 0;
+        }
+        var result = RemoteTakeAreaManager.addArea(player, name);
+        if (result.success()) {
+            syncTakeAreasToAll(source.getServer());
+            source.sendSuccess(() -> Component.literal(result.message()), true);
+            return 1;
+        }
+        source.sendFailure(Component.literal(result.message()));
+        return 0;
+    }
+
+    private static int executeAreaPoint(CommandSourceStack source, String name, BlockPos explicitPos) {
+        if (!requireOp(source)) return 0;
+        if (!(source.getEntity() instanceof ServerPlayer player)) {
+            source.sendFailure(Component.literal("该指令只能由玩家执行"));
+            return 0;
+        }
+        BlockPos pos = explicitPos != null ? explicitPos : player.blockPosition();
+        var result = RemoteTakeAreaManager.addPoint(player, name, pos);
+        if (result.success()) {
+            syncTakeAreasToAll(source.getServer());
+            source.sendSuccess(() -> Component.literal(result.message()), true);
+            return 1;
+        }
+        source.sendFailure(Component.literal(result.message()));
+        return 0;
+    }
+
+    private static int executeAreaList(CommandSourceStack source) {
+        if (!requireOp(source)) return 0;
+        List<RemoteTakeAreaManager.TakeArea> areas = RemoteTakeAreaManager.listAreas();
+        if (areas.isEmpty()) {
+            source.sendSuccess(() -> Component.literal("当前没有任何已标记的取物区域"), false);
+            return 1;
+        }
+        source.sendSuccess(() -> Component.literal("已标记取物区域（共 " + areas.size() + " 个）："), false);
+        for (RemoteTakeAreaManager.TakeArea area : areas) {
+            String line = " - " + area.describe();
+            source.sendSuccess(() -> Component.literal(line), false);
+        }
+        return areas.size();
+    }
+
+    private static int executeAreaRemove(CommandSourceStack source, String name) {
+        if (!requireOp(source)) return 0;
+        var result = RemoteTakeAreaManager.removeArea(name);
+        if (result.success()) {
+            syncTakeAreasToAll(source.getServer());
+            source.sendSuccess(() -> Component.literal(result.message()), true);
+            return 1;
+        }
+        source.sendFailure(Component.literal(result.message()));
+        return 0;
+    }
+
+    private static int executeAreaClear(CommandSourceStack source) {
+        if (!requireOp(source)) return 0;
+        int removed = RemoteTakeAreaManager.clearAreas();
+        syncTakeAreasToAll(source.getServer());
+        source.sendSuccess(() -> Component.literal("已清空全部取物区域（共移除 " + removed + " 个）"), true);
+        return 1;
+    }
+
+    private static void checkOpStatusChanges(MinecraftServer server) {
+        ServerLimitsConfig config = ServerLimitsConfig.get();
+        for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+            boolean current = hasRemoteTakePermission(player, config);
+            Boolean previous = LAST_OP_STATUS.put(player.getUUID(), current);
+            if (previous == null) {
+                if (current) syncTakeAreasToPlayer(player, true);
+            } else if (previous != current) {
+                syncTakeAreasToPlayer(player, current);
+            }
+        }
+    }
+
+    public static void syncTakeAreasToAll(MinecraftServer server) {
+        if (server == null) return;
+        ServerLimitsConfig config = ServerLimitsConfig.get();
+        RemoteTakeAreasPayload payload = RemoteTakeAreaManager.buildPayload(config);
+        for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+            boolean eligible = hasRemoteTakePermission(player, config);
+            LAST_OP_STATUS.put(player.getUUID(), eligible);
+            if (!ServerPlayNetworking.canSend(player, RemoteTakeAreasPayload.TYPE)) continue;
+            if (eligible) {
+                ServerPlayNetworking.send(player, payload);
+            }
+        }
+    }
+
+    private static void syncTakeAreasToPlayer(ServerPlayer player, boolean eligible) {
+        if (!ServerPlayNetworking.canSend(player, RemoteTakeAreasPayload.TYPE)) return;
+        if (eligible) {
+            ServerPlayNetworking.send(player, RemoteTakeAreaManager.buildPayload(ServerLimitsConfig.get()));
+        } else {
+            ServerPlayNetworking.send(player, RemoteTakeAreasPayload.empty());
+        }
+    }
+
+    private static boolean hasRemoteTakePermission(ServerPlayer player, ServerLimitsConfig config) {
+        int required = Math.max(2, config.remoteTakePermissionLevel);
+        return hasPermissionLevel(player, required);
     }
 
     private static void forgetScanState(UUID uuid) {
@@ -185,7 +440,6 @@ public class ChestTrackerServer implements ModInitializer {
         if (server == null) return;
         if (!ServerPlayNetworking.canSend(player, NearbyContainersPayload.TYPE)) return;
         UUID uuid = player.getUUID();
-        // one running or queued scan per player
         if (JOBS.containsKey(uuid) || QUEUED_PLAYERS.contains(uuid)) return;
 
         int maxConcurrent = Math.max(1, ServerLimitsConfig.get().nearbyContainerMaxConcurrentScans);
@@ -198,7 +452,6 @@ public class ChestTrackerServer implements ModInitializer {
     }
 
     private static void startScanJob(ServerPlayer player) {
-        // fixed six-chunk circle around the player, independent of the server view distance
         int chunks = 6;
         int chunksPerTick = Math.max(1, Math.min(ServerLimitsConfig.get().nearbyContainerChunksPerTick, 64));
         JOBS.put(player.getUUID(), new NearbyScanJob(player, chunks * 16, chunksPerTick));
@@ -284,7 +537,6 @@ public class ChestTrackerServer implements ModInitializer {
                 LAST_SYNC.put(player.getUUID(), new LastSyncState(fingerprint, currentHashes));
                 return;
             }
-            // If player moved far enough that a delta would be larger than a clean snapshot, send full sync
             if (removedList.size() > 512 && changed.size() + removedList.size() >= scanned.size()) {
                 fullSync = true;
                 toSend = scanned;
@@ -326,7 +578,6 @@ public class ChestTrackerServer implements ModInitializer {
         }
     }
 
-
     /**
      * Push the current limits to one player. Clients without the mod, or servers with the
      * limit disabled, are ignored.
@@ -336,7 +587,6 @@ public class ChestTrackerServer implements ModInitializer {
         MinecraftServer server = player.level().getServer();
         if (server == null) return;
 
-        // radius follows the server view-distance unless a fixed value is configured
         int chunks = config.enabled ? 6 : 0;
         if (chunks <= 0) return;
         boolean canSend = ServerPlayNetworking.canSend(player, ServerLimitsPayload.TYPE);

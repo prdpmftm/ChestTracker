@@ -60,11 +60,11 @@ public final class ServerLimitsConfig {
     public boolean remoteTakeEnabled = true;
     /** Max distance in blocks for a remote take; 0 = follow the resolved search radius. */
     public int remoteTakeMaxRangeBlocks = 0;
-    /** 0 = every player; greater than 0 = only players with at least that permission level. */
-    public int remoteTakePermissionLevel = 0;
+    /** Minimum vanilla permission level for remote take (hard-locked to >= 2 / OP). */
+    public int remoteTakePermissionLevel = 2;
     /** Minimum time between two remote takes by the same player, in milliseconds. */
     public int remoteTakeCooldownMs = 400;
-    /** Maximum number of items moved by a single remote-take request (default 2304 = 36 stacks). */
+    /** Global safety cap for a single remote-take request; real cap is also bounded by free inventory space. */
     public int remoteTakeMaxPerRequest = 2304;
     /** Log every remote-take transfer at INFO level (DEBUG when false). */
     public boolean logRemoteTake = false;

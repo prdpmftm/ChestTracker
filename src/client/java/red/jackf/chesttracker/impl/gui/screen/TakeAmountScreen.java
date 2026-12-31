@@ -1,5 +1,6 @@
 package red.jackf.chesttracker.impl.gui.screen;
 
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractSliderButton;
 import net.minecraft.client.gui.components.Button;
@@ -8,11 +9,13 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
+import red.jackf.chesttracker.impl.server.ClientTakeAreas;
+import red.jackf.chesttracker.impl.server.InventoryCapacity;
 import red.jackf.chesttracker.impl.server.RemoteTake;
 
 /**
- * Small dialog that lets the player pick how many items to take before the request is sent.
- * The amount can be dragged with the slider or typed with the keyboard; both stay in sync.
+ * Small dialog that lets the player pick how many items to take before the command is sent.
+ * Maximum amount dynamically matches {@code min(availableInMarkedAreas, realInventoryFreeSpace)}.
  */
 public class TakeAmountScreen extends Screen {
     private static final Component TITLE = Component.translatable("chesttracker.take.title");
@@ -29,7 +32,11 @@ public class TakeAmountScreen extends Screen {
     public TakeAmountScreen(ItemStack stack) {
         super(TITLE);
         this.stack = stack.copy();
-        this.max = Math.max(1, Math.min(stack.getCount(), RemoteTake.MAX_PER_REQUEST));
+        int freeSpace = InventoryCapacity.freeSpaceFor(Minecraft.getInstance().player, this.stack);
+        int available = ClientTakeAreas.canShowAndUse()
+                ? ClientTakeAreas.countTakeable(this.stack)
+                : this.stack.getCount();
+        this.max = Math.max(0, Math.min(available, freeSpace));
         this.amount = this.max;
     }
 
@@ -42,19 +49,22 @@ public class TakeAmountScreen extends Screen {
 
         this.amountBox = this.addRenderableWidget(new EditBox(this.font, cx - 30, cy - 4, 60, 18, AMOUNT));
         this.amountBox.setValue(Integer.toString(this.amount));
-        this.amountBox.setFilter(text -> text.isEmpty() || text.matches("\\d{1,4}"));
+        this.amountBox.setFilter(text -> text.isEmpty() || text.matches("\\d{1,6}"));
         this.amountBox.setResponder(text -> {
             if (this.syncing) return;
             try {
                 int value = Integer.parseInt(text.trim());
-                setAmount(Math.max(1, Math.min(value, this.max)), true);
+                setAmount(this.max <= 0 ? 0 : Math.max(1, Math.min(value, this.max)), true);
             } catch (NumberFormatException ignored) {
                 // keep the previous value while the field is empty or mid-typing
             }
         });
 
         this.addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, button -> {
-            RemoteTake.request(this.stack.copyWithCount(this.amount));
+            // If max is 0 (non-OP, outside marked areas, or inventory full), send 1 so the server
+            // returns the authoritative explanation message.
+            int requestCount = this.amount > 0 ? this.amount : 1;
+            RemoteTake.request(this.stack.copyWithCount(requestCount));
             this.onClose();
         }).bounds(cx - 100, cy + 40, 95, 20).build());
 
@@ -63,9 +73,8 @@ public class TakeAmountScreen extends Screen {
     }
 
     /** Update the amount, optionally reflecting it in the field the user is typing in. */
-    // the slider steps by one; for large stacks the number field is the precise way to type a value
     private void setAmount(int value, boolean fromField) {
-        this.amount = Math.max(1, Math.min(value, this.max));
+        this.amount = this.max <= 0 ? 0 : Math.max(1, Math.min(value, this.max));
         if (!fromField && this.amountBox != null) {
             this.syncing = true;
             this.amountBox.setValue(Integer.toString(this.amount));
@@ -99,7 +108,7 @@ public class TakeAmountScreen extends Screen {
     private final class AmountSlider extends AbstractSliderButton {
         private AmountSlider(int x, int y, int width, int height) {
             super(x, y, width, height, Component.literal(Integer.toString(amount)),
-                    max <= 1 ? 0.0 : (double) (amount - 1) / (double) (max - 1));
+                    max <= 1 ? (max == 0 ? 0.0 : 1.0) : (double) (amount - 1) / (double) (max - 1));
         }
 
         @Override
@@ -113,12 +122,13 @@ public class TakeAmountScreen extends Screen {
         }
 
         private int amountFromValue() {
-            if (max <= 1) return 1;
+            if (max <= 0) return 0;
+            if (max == 1) return 1;
             return 1 + (int) Math.round(this.value * (max - 1));
         }
 
         private void setSliderAmount(int value) {
-            this.value = max <= 1 ? 0.0 : (double) (value - 1) / (double) (max - 1);
+            this.value = max <= 1 ? (max == 0 ? 0.0 : 1.0) : (double) (value - 1) / (double) (max - 1);
             updateMessage();
         }
     }

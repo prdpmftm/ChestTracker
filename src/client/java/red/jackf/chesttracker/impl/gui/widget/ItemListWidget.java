@@ -186,6 +186,16 @@ public class ItemListWidget extends AbstractWidget {
                 lines.add(Component.literal(Strings.commaSeparated(stack.getCount()))
                         .withStyle(ChatFormatting.GREEN));
             }
+            if (red.jackf.chesttracker.impl.server.ClientTakeAreas.canShowAndUse()) {
+                int takeable = red.jackf.chesttracker.impl.server.ClientTakeAreas.countTakeable(stack);
+                if (takeable > 0) {
+                    lines.add(Component.translatable("chesttracker.remote_take.tooltip.available",
+                            Strings.commaSeparated(takeable)).withStyle(ChatFormatting.AQUA));
+                } else {
+                    lines.add(Component.translatable("chesttracker.remote_take.tooltip.none")
+                            .withStyle(ChatFormatting.DARK_GRAY));
+                }
+            }
             var image = stack.getTooltipImage();
 
             List<ClientTooltipComponent> components = lines.stream()

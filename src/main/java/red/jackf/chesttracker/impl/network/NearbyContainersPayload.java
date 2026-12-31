@@ -33,6 +33,8 @@ public record NearbyContainersPayload(
     public static final int BATCH_SIZE = 128;
     /** Removed container coordinates per batch. */
     public static final int REMOVED_BATCH_SIZE = 1024;
+    /** Maximum distinct merged stacks per container in a single entry. */
+    public static final int MAX_ITEMS_PER_CONTAINER = 4096;
 
     public static final StreamCodec<RegistryFriendlyByteBuf, NearbyContainersPayload> STREAM_CODEC =
             StreamCodec.composite(
@@ -60,12 +62,17 @@ public record NearbyContainersPayload(
         return TYPE;
     }
 
-    public record ContainerEntry(BlockPos pos, List<ItemStack> items) {
+    public record ContainerEntry(BlockPos pos, List<ItemStack> items, List<Integer> sampleSlots) {
         public static final StreamCodec<RegistryFriendlyByteBuf, ContainerEntry> STREAM_CODEC =
                 StreamCodec.composite(
                         BlockPos.STREAM_CODEC, ContainerEntry::pos,
-                        ItemStack.STREAM_CODEC.apply(ByteBufCodecs.list(4096)), ContainerEntry::items,
+                        ItemStack.STREAM_CODEC.apply(ByteBufCodecs.list(MAX_ITEMS_PER_CONTAINER)), ContainerEntry::items,
+                        ByteBufCodecs.VAR_INT.apply(ByteBufCodecs.list(MAX_ITEMS_PER_CONTAINER)), ContainerEntry::sampleSlots,
                         ContainerEntry::new
                 );
+
+        public ContainerEntry(BlockPos pos, List<ItemStack> items) {
+            this(pos, items, List.of());
+        }
     }
 }

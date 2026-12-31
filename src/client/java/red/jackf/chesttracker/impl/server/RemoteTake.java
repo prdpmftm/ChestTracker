@@ -1,38 +1,63 @@
 package red.jackf.chesttracker.impl.server;
 
-import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
+import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.item.ItemStack;
-import red.jackf.chesttracker.impl.network.RemoteTakePayload;
 
 import java.util.Optional;
 
 /**
- * Client side of the experimental remote-take feature. Only sends the intent and an optional
- * target position hint; the server decides whether the request is allowed and validates the container.
+ * Client-side dispatcher for remote take. Instead of sending a custom C2S packet, it dispatches
+ * the vanilla server command {@code /chesttracker take <item> [count] [x y z] [slot]} so the
+ * command length always stays short and safe (never serializing long SNBT for shulker boxes).
  */
 public final class RemoteTake {
-    /** Matches the default server cap (a full player inventory: 36 slots * 64). */
-    public static final int MAX_PER_REQUEST = 2304;
-    private static final long MIN_INTERVAL_MS = 200;
+    private static final long MIN_INTERVAL_MS = 200L;
+    private static final int MAX_SAFE_COMMAND_LENGTH = 240;
     private static long lastRequest;
 
     private RemoteTake() {
     }
 
-    /** Sends a request for {@code stack.getCount()} items (clamped to {@link #MAX_PER_REQUEST}). */
+    /** Send a {@code /chesttracker take ...} command for the requested item stack and count. */
     public static void request(ItemStack stack) {
-        request(stack, NearbyContainers.findClosestContainer(stack));
-    }
-
-    /** Sends a request with an explicit optional target container hint. */
-    public static void request(ItemStack stack, Optional<BlockPos> targetPos) {
         if (stack == null || stack.isEmpty()) return;
-        if (!ClientPlayNetworking.canSend(RemoteTakePayload.TYPE)) return;
-        int count = Math.max(1, Math.min(stack.getCount(), MAX_PER_REQUEST));
+        Minecraft mc = Minecraft.getInstance();
+        var connection = mc.getConnection();
+        if (connection == null || mc.player == null) return;
+
         long now = System.currentTimeMillis();
         if (now - lastRequest < MIN_INTERVAL_MS) return;
         lastRequest = now;
-        ClientPlayNetworking.send(new RemoteTakePayload(stack.copyWithCount(count), targetPos));
+
+        int count = Math.max(1, stack.getCount());
+        String itemId = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
+        boolean hasComponents = !stack.getComponentsPatch().isEmpty();
+        Optional<ClientTakeAreas.TakeTarget> target = ClientTakeAreas.findTakeTarget(stack);
+
+        String command;
+        if (target.isPresent()) {
+            BlockPos pos = target.get().pos();
+            int slot = target.get().sampleSlot();
+            if (hasComponents && slot >= 0) {
+                // Pass container coordinate + slot index instead of SNBT so filled shulker boxes
+                // or complex NBT items never approach Minecraft's 256-character command limit.
+                command = String.format("chesttracker take %s %d %d %d %d %d",
+                        itemId, count, pos.getX(), pos.getY(), pos.getZ(), slot);
+            } else {
+                command = String.format("chesttracker take %s %d %d %d %d",
+                        itemId, count, pos.getX(), pos.getY(), pos.getZ());
+            }
+        } else {
+            command = String.format("chesttracker take %s %d", itemId, count);
+        }
+
+        if (command.length() > MAX_SAFE_COMMAND_LENGTH) {
+            command = String.format("chesttracker take %s %d", itemId, count);
+        }
+
+        connection.sendCommand(command);
+        NearbyContainers.schedulePostTakeRefresh();
     }
 }

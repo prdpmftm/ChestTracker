@@ -44,12 +44,13 @@ import red.jackf.chesttracker.impl.memory.MemoryIntegrity;
 import red.jackf.chesttracker.impl.memory.MemoryKeyImpl;
 import red.jackf.chesttracker.impl.memory.key.OverrideInfo;
 import red.jackf.chesttracker.impl.network.NearbyContainersPayload;
-import red.jackf.chesttracker.impl.network.RemoteTakeResultPayload;
+import red.jackf.chesttracker.impl.network.RemoteTakeAreasPayload;
 import red.jackf.chesttracker.impl.network.ServerLimitsPayload;
 import red.jackf.chesttracker.impl.providers.InteractionTrackerImpl;
 import red.jackf.chesttracker.impl.providers.ProviderHandler;
 import red.jackf.chesttracker.impl.providers.ScreenCloseContextImpl;
 import red.jackf.chesttracker.impl.server.ClientServerLimits;
+import red.jackf.chesttracker.impl.server.ClientTakeAreas;
 import red.jackf.chesttracker.impl.server.NearbyContainers;
 import red.jackf.chesttracker.impl.providers.ScreenOpenContextImpl;
 import red.jackf.chesttracker.impl.storage.ConnectionSettings;
@@ -150,19 +151,12 @@ public class ChestTracker implements ClientModInitializer {
                         screen.refreshFromNearby();
                 }));
 
-        ClientPlayNetworking.registerGlobalReceiver(RemoteTakeResultPayload.TYPE, (payload, context) ->
-                context.client().execute(() -> {
-                    if (context.client().player == null) return;
-                    if (payload.success()) NearbyContainers.requestNow();
-                    Component message = payload.success()
-                            ? Component.translatable("chesttracker.remote_take.success", payload.moved())
-                            : Component.translatable("chesttracker.remote_take.fail."
-                                    + (payload.reason().isEmpty() ? "unknown" : payload.reason()));
-                    context.client().player.displayClientMessage(message, true);
-                }));
+        ClientPlayNetworking.registerGlobalReceiver(RemoteTakeAreasPayload.TYPE, (payload, context) ->
+                context.client().execute(() -> ClientTakeAreas.apply(payload)));
 
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
             ClientServerLimits.clear();
+            ClientTakeAreas.clear();
             NearbyContainers.clear();
         });
         // Register darkmode resourcepack
@@ -174,6 +168,9 @@ public class ChestTracker implements ClientModInitializer {
         );
 
         ClientTickEvents.START_CLIENT_TICK.register(client -> {
+            ClientTakeAreas.checkOpGuard();
+            NearbyContainers.tickPostTakeRefresh();
+
             // opening Chest Tracker GUI with no screen open
             if (client.screen == null && client.getOverlay() == null)
                 while (OPEN_GUI.consumeClick())

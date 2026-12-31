@@ -90,27 +90,34 @@ public final class NearbyScanJob {
             if (pos.distSqr(center) > radiusSq) continue;
 
             // Merge identical (item + components) stacks inside each container and skip empty ones
-            // without allocating collections for empty containers.
-            Map<StackKey, ItemStack> merged = null;
+            // without allocating collections for empty containers. Record the first slot index of
+            // each merged stack so OP remote-take commands can reference complex items safely.
+            Map<StackKey, MergedStack> merged = null;
             int size = container.getContainerSize();
             for (int i = 0; i < size; i++) {
                 ItemStack stack = container.getItem(i);
                 if (stack == null || stack.isEmpty()) continue;
                 if (merged == null) merged = new LinkedHashMap<>();
                 StackKey key = new StackKey(stack.getItem(), stack.getComponentsPatch());
-                ItemStack existing = merged.get(key);
+                MergedStack existing = merged.get(key);
                 if (existing == null) {
-                    merged.put(key, stack.copy());
+                    if (merged.size() >= NearbyContainersPayload.MAX_ITEMS_PER_CONTAINER) continue;
+                    merged.put(key, new MergedStack(stack.copy(), i));
                 } else {
-                    long total = (long) existing.getCount() + stack.getCount();
-                    existing.setCount((int) Math.min(total, Integer.MAX_VALUE));
+                    long total = (long) existing.stack.getCount() + stack.getCount();
+                    existing.stack.setCount((int) Math.min(total, Integer.MAX_VALUE));
                 }
             }
             if (merged == null || merged.isEmpty()) continue;
 
-            List<ItemStack> items = new ArrayList<>(merged.values());
+            List<ItemStack> items = new ArrayList<>(merged.size());
+            List<Integer> sampleSlots = new ArrayList<>(merged.size());
+            for (MergedStack entry : merged.values()) {
+                items.add(entry.stack);
+                sampleSlots.add(entry.firstSlot);
+            }
             BlockPos immutablePos = pos.immutable();
-            entries.add(new NearbyContainersPayload.ContainerEntry(immutablePos, items));
+            entries.add(new NearbyContainersPayload.ContainerEntry(immutablePos, items, sampleSlots));
             itemCount += items.size();
 
             long entryHash = hashEntry(immutablePos, items);
@@ -122,6 +129,7 @@ public final class NearbyScanJob {
     }
 
     private record StackKey(Item item, DataComponentPatch patch) {}
+    private record MergedStack(ItemStack stack, int firstSlot) {}
 
     private static long hashEntry(BlockPos pos, List<ItemStack> items) {
         long h = mix64(pos.asLong() ^ 0x9E3779B97F4A7C15L);

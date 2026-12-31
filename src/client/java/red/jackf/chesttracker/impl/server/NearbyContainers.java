@@ -31,18 +31,36 @@ public final class NearbyContainers {
     private static final long MANUAL_REQUEST_INTERVAL_MS = 500L;
 
     private static volatile Map<BlockPos, List<ItemStack>> containers = Map.of();
+    /** Parallel sample slot indices for each merged stack list, used by OP remote-take commands. */
+    private static volatile Map<BlockPos, List<Integer>> sampleSlots = Map.of();
     /** Pre-aggregated item stacks across all synced containers, rebuilt only when sync updates. */
     private static volatile List<ItemStack> cachedAllItems = List.of();
     private static Map<BlockPos, List<ItemStack>> staging = new HashMap<>();
+    private static Map<BlockPos, List<Integer>> stagingSlots = new HashMap<>();
     private static List<BlockPos> stagingRemoved = new ArrayList<>();
     private static boolean stagingFullSync = true;
     private static int stagingItems;
     private static long lastResponse;
     private static long lastRequest;
+    private static long pendingPostTakeRefreshAt;
 
     private record StackKey(Item item, DataComponentPatch patch) {}
 
     private NearbyContainers() {
+    }
+
+    /** Schedule a single delta refresh shortly after sending a /chesttracker take command. */
+    public static void schedulePostTakeRefresh() {
+        pendingPostTakeRefreshAt = System.currentTimeMillis() + 250L;
+    }
+
+    /** Called from client tick to fire any scheduled post-take refresh. */
+    public static void tickPostTakeRefresh() {
+        long target = pendingPostTakeRefreshAt;
+        if (target > 0 && System.currentTimeMillis() >= target) {
+            pendingPostTakeRefreshAt = 0;
+            requestNow();
+        }
     }
 
     /** Request a refresh only if the last one is older than {@code ms}. */
@@ -87,12 +105,14 @@ public final class NearbyContainers {
         if (payload.scanId() > currentScanId) {
             currentScanId = payload.scanId();
             staging = new HashMap<>();
+            stagingSlots = new HashMap<>();
             stagingRemoved = new ArrayList<>();
             stagingFullSync = payload.fullSync();
             stagingItems = 0;
         }
         for (var entry : payload.containers()) {
             staging.put(entry.pos(), entry.items());
+            stagingSlots.put(entry.pos(), entry.sampleSlots());
             stagingItems += entry.items().size();
         }
         if (!payload.removed().isEmpty()) {
@@ -102,13 +122,18 @@ public final class NearbyContainers {
         if (complete) {
             if (stagingFullSync) {
                 containers = staging;
+                sampleSlots = stagingSlots;
             } else {
                 Map<BlockPos, List<ItemStack>> merged = new HashMap<>(containers);
+                Map<BlockPos, List<Integer>> mergedSlots = new HashMap<>(sampleSlots);
                 for (BlockPos removedPos : stagingRemoved) {
                     merged.remove(removedPos);
+                    mergedSlots.remove(removedPos);
                 }
                 merged.putAll(staging);
+                mergedSlots.putAll(stagingSlots);
                 containers = merged;
+                sampleSlots = mergedSlots;
             }
             cachedAllItems = aggregateStacks(containers.values());
             lastResponse = System.currentTimeMillis();
@@ -116,6 +141,7 @@ public final class NearbyContainers {
                     stagingFullSync ? "full" : "delta",
                     containers.size(), staging.size(), stagingRemoved.size(), cachedAllItems.size());
             staging = new HashMap<>();
+            stagingSlots = new HashMap<>();
             stagingRemoved = new ArrayList<>();
             stagingItems = 0;
         }
@@ -144,6 +170,12 @@ public final class NearbyContainers {
     public static Optional<List<ItemStack>> get(BlockPos pos) {
         List<ItemStack> items = containers.get(pos);
         return items == null ? Optional.empty() : Optional.of(items);
+    }
+
+    /** Sample container slot indices corresponding to {@link #get(BlockPos)}. */
+    public static List<Integer> sampleSlots(BlockPos pos) {
+        List<Integer> slots = sampleSlots.get(pos);
+        return slots == null ? List.of() : slots;
     }
 
     /** Immutable snapshot of the containers the server reported. */
@@ -192,51 +224,18 @@ public final class NearbyContainers {
         return cachedAllItems;
     }
 
-    /** Closest synced container holding an item matching {@code wanted} (exact match preferred over shulker fallback). */
-    public static Optional<BlockPos> findClosestContainer(ItemStack wanted) {
-        var player = Minecraft.getInstance().player;
-        if (player == null || wanted == null || wanted.isEmpty() || containers.isEmpty()) return Optional.empty();
-        var origin = player.blockPosition();
-        BlockPos exactBest = null;
-        double exactDist = Double.MAX_VALUE;
-        BlockPos shulkerBest = null;
-        double shulkerDist = Double.MAX_VALUE;
-        boolean isShulker = wanted.is(net.minecraft.tags.ItemTags.SHULKER_BOXES);
-
-        for (var entry : containers.entrySet()) {
-            BlockPos pos = entry.getKey();
-            double dist = pos.distSqr(origin);
-            boolean exactMatch = false;
-            boolean shulkerMatch = false;
-            for (ItemStack stack : entry.getValue()) {
-                if (ItemStack.isSameItemSameComponents(stack, wanted)) {
-                    exactMatch = true;
-                    break;
-                }
-                if (isShulker && stack.is(net.minecraft.tags.ItemTags.SHULKER_BOXES) && stack.getItem() == wanted.getItem()) {
-                    shulkerMatch = true;
-                }
-            }
-            if (exactMatch && dist < exactDist) {
-                exactBest = pos;
-                exactDist = dist;
-            } else if (shulkerMatch && dist < shulkerDist) {
-                shulkerBest = pos;
-                shulkerDist = dist;
-            }
-        }
-        return Optional.ofNullable(exactBest != null ? exactBest : shulkerBest);
-    }
-
     public static void clear() {
         containers = Map.of();
+        sampleSlots = Map.of();
         cachedAllItems = List.of();
         staging = new HashMap<>();
+        stagingSlots = new HashMap<>();
         stagingRemoved = new ArrayList<>();
         stagingFullSync = true;
         stagingItems = 0;
         currentScanId = -1;
         lastResponse = 0;
         lastRequest = 0;
+        pendingPostTakeRefreshAt = 0;
     }
 }
